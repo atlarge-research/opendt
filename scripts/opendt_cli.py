@@ -58,6 +58,9 @@ def init(
         "-c",
         help="Path to configuration file",
     ),
+    mock: bool = typer.Option(
+        False, "--mock", help="Replay the workload with dc-mock instead of reading the datacenter"
+    ),
 ) -> None:
     """Start a new run: data/<run id>/ with the configuration, its metadata, and the .env docker compose reads;
     the previous run's folder is deleted."""
@@ -88,7 +91,9 @@ def init(
     RUN_ID_FILE.write_text(run_id)
 
     # a calibrator with settings runs, also when off at the start: the control panel can switch it on
-    profile_flag = "--profile calibration" if settings.services.calibrator else ""
+    profiles = ["calibration"] if settings.services.calibrator else []
+    profiles.append("mock" if mock else "vitro")  # the datacenter: replayed, or the in-vitro one
+    profile_flag = " ".join(f"--profile {profile}" for profile in profiles)
     workload = settings.workload
     if not (ROOT / "workload" / workload).exists():
         console.print(
@@ -112,6 +117,7 @@ WORKLOAD_PATH=./workload/{workload}
     table.add_row("Run ID", f"[bold]{run_id}[/bold]")
     table.add_row("Config", str(config_path.relative_to(ROOT)))
     table.add_row("Workload", workload)
+    table.add_row("Datacenter", "dc-mock (replayed)" if mock else "dc-vitro (in vitro)")
     table.add_row("Calibration", "enabled" if settings.calibration_enabled else "disabled")
     table.add_row("Data dir", str(data_dir.relative_to(ROOT)))
     console.print(table)

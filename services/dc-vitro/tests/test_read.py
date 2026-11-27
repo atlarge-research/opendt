@@ -1,0 +1,196 @@
+"""dc-vitro publishes each record of the observer's files once, from where the last read stopped."""
+
+import json
+import shlex
+import subprocess
+import sys
+
+from dc_vitro import main
+from odt_common.config import DcVitroConfig
+from odt_common.models import Task
+
+COMPLETED = "2026-10-05T09:30:40+00:00"
+FRAGMENT = {"id": 7, "duration": 5000, "cpu_count": 1, "cpu_usage": 1992.0}
+# a record of workload.jsonl, as Continuum's observer writes it
+TASK = {
+    "schema_version": 1,
+    "message_type": "task",
+    "timestamp": "2026-10-05T09:30:00.000000Z",
+    "task": {
+        "id": 7,
+        "submission_time": "2026-10-05T09:30:00.000000Z",
+        "duration": 31000,
+        "cpu_count": 1,
+        "cpu_capacity": 2400.0,
+        "mem_capacity": 512,
+        "fragments": [FRAGMENT],
+    },
+    "source": {
+        "job_name": "image-batch-7",
+        "image_count": 4,
+        "completion_time": COMPLETED,
+    },
+}
+
+
+def pod(files: dict[str, bytes], name: str = "adapter-1"):
+    """A `run` that answers as the pod `name` would, by running the in-pod script on `files`."""
+
+    def run(arguments: list[str]) -> bytes:
+        *_, script, path, offset = arguments
+        file = path.rsplit("/", 1)[1]
+        if file not in files:
+            raise subprocess.CalledProcessError(1, arguments, stderr=b"No such file")
+        source = script.replace("open(sys.argv[1],'rb')", "__import__('io').BytesIO(DATA)")
+        code = f"DATA={files[file]!r}\n{source}"
+        return subprocess.run(
+            [sys.executable, "-c", code, path, offset],
+            capture_output=True,
+            check=True,
+            env={"HOSTNAME": name},
+        ).stdout
+
+    return run
+
+
+def polled(files, progress, name="adapter-1"):
+    published = []
+    main.poll(
+        DcVitroConfig(),
+        progress,
+        lambda topic, record: published.append((topic, record)),
+        pod(files, name),
+    )
+    return published
+
+
+def job(number):
+    """A line of workload.jsonl: the observer's job `number`."""
+    task = {**TASK["task"], "id": number, "fragments": [{**FRAGMENT, "id": number}]}
+    return json.dumps({**TASK, "task": task}).encode() + b"\n"
+
+
+def test_each_record_is_published_once_from_where_the_last_read_stopped():
+    files = {"cluster-state.jsonl": b'{"n": 1}\n{"n": 2}\n{"n":'}  # the third line is being written
+    progress = main.Progress()
+
+    assert polled(files, progress) == [("status", {"n": 1}), ("status", {"n": 2})]
+    assert polled(files, progress) == []  # nothing new, the half line still waits
+
+    files["cluster-state.jsonl"] += b' 3}\n{"n": 4}\n'
+    assert polled(files, progress) == [("status", {"n": 3}), ("status", {"n": 4})]
+
+
+def test_every_file_goes_to_its_topic_and_a_missing_file_does_not_stop_the_others():
+    files = {"workload.jsonl": job(7), "observer-events.jsonl": b'{"e": 1}\n'}
+    progress = main.Progress()
+
+    (_, task), beat, event = polled(files, progress)
+    # the heartbeat follows the finished job, at its completion
+    assert beat == ("workload", {"message_type": "heartbeat", "timestamp": COMPLETED})
+    assert event == ("events", {"e": 1})
+    assert Task(**task["task"]).duration == 31000  # the observer's record is a task of OpenDT
+    assert progress.offsets["cluster-state.jsonl"] == 0  # read again once the observer writes it
+    assert polled(files, progress) == []  # no job finished since: no heartbeat
+
+
+def test_a_file_that_shrank_is_read_from_its_start_and_a_broken_line_is_skipped():
+    files = {"resource-snapshots.jsonl": b'{"n": 1}\n{"n": 2}\n'}
+    progress = main.Progress()
+    polled(files, progress)
+
+    files["resource-snapshots.jsonl"] = b'bad\n{"n": 9}\n'
+    assert polled(files, progress) == []  # the shrink is noticed
+    assert polled(files, progress) == [("resource_usage", {"n": 9})]
+
+
+def test_a_new_pod_is_noted_once_and_read_from_its_start_even_with_longer_files():
+    files = {"cluster-state.jsonl": b'{"n": 1}\n', "observer-events.jsonl": b'{"e": 1}\n'}
+    progress = main.Progress()
+    polled(files, progress)
+
+    # another pod, its files already longer than what was read of the first
+    files = {
+        "cluster-state.jsonl": b'{"n": 7}\n{"n": 8}\n',
+        "observer-events.jsonl": b'{"e": 2}\n{"e": 3}\n',
+    }
+    [(topic, note)] = polled(files, progress, "adapter-2")  # both files changed pod: one note
+    assert (topic, note["event_type"]) == ("events", "pod.replaced")
+    assert note["details"] == {
+        "file": "cluster-state.jsonl",
+        "previous_pod": "adapter-1",
+        "pod": "adapter-2",
+    }
+    assert polled(files, progress, "adapter-2") == [
+        ("status", {"n": 7}),
+        ("status", {"n": 8}),
+        ("events", {"e": 2}),
+        ("events", {"e": 3}),
+    ]
+
+
+def test_jobs_keep_dc_vitros_own_numbers_across_pods():
+    progress = main.Progress()
+    first = polled({"workload.jsonl": job(1) + job(2)}, progress)
+    polled({"workload.jsonl": job(1)}, progress, "adapter-2")  # the new pod is noticed
+    second = polled({"workload.jsonl": job(1)}, progress, "adapter-2")  # and numbers from 1 again
+
+    tasks = [record for _, record in first + second if record.get("message_type") == "task"]
+    assert [task["task"]["id"] for task in tasks] == [1, 2, 3]
+    assert [task["task"]["fragments"][0]["id"] for task in tasks] == [1, 2, 3]
+    assert [task["source"]["observer_task_id"] for task in tasks] == [
+        1,
+        2,
+        1,
+    ]  # as the pod gave them
+
+
+def test_through_ssh_the_command_is_one_quoted_argument():
+    config = DcVitroConfig(ssh=["ssh", "-i", "/keys/id", "controller"])
+    *ssh, remote = main.command(config, "workload.jsonl", 12)
+
+    assert ssh == config.ssh
+    assert shlex.split(remote) == main.command(DcVitroConfig(), "workload.jsonl", 12)
+    assert shlex.split(remote)[-2:] == ["/var/lib/opendt/workload.jsonl", "12"]
+
+
+def test_a_line_or_a_job_that_cannot_be_used_does_not_stop_the_file():
+    task = TASK["task"]
+    broken = [
+        {"message_type": "task"},
+        {"message_type": "task", "task": None},
+        {**TASK, "task": {**task, "fragments": None}},
+        {**TASK, "task": {**task, "fragments": [None]}},
+        {**TASK, "source": None},
+    ]
+    jobs = b"".join(json.dumps(record).encode() + b"\n" for record in broken)
+    files = {
+        "cluster-state.jsonl": b'{"n": 1}\nnull\n[1]\nnot json\n{"n": 2}\n',
+        "workload.jsonl": job(3) + jobs + job(4),
+    }
+    progress = main.Progress()
+
+    *tasks, beat = [record for topic, record in polled(files, progress) if topic == "workload"]
+    # the jobs around the broken ones arrive, numbered without a gap
+    assert [(job["task"]["id"], job["source"]["observer_task_id"]) for job in tasks] == [
+        (1, 3),
+        (2, 4),
+    ]
+    assert beat["message_type"] == "heartbeat"
+    assert progress.offsets["workload.jsonl"] == len(files["workload.jsonl"])
+    assert polled(files, progress) == []  # and nothing is sent again
+
+
+def test_after_kafka_fails_the_records_come_again_under_the_same_numbers():
+    files = {"workload.jsonl": job(1) + job(2)}
+    progress, sent = main.Progress(), []
+
+    def kafka(topic, record):
+        if len(sent) == 1 and "failed" not in progress.pods:  # the second record, once
+            progress.pods["failed"] = "once"
+            raise RuntimeError("Kafka does not answer")
+        sent.append(record.get("task", {}).get("id"))
+
+    for _ in range(2):
+        main.poll(DcVitroConfig(), progress, kafka, pod(files))
+    assert sent == [1, 1, 2, None]  # job 1 twice under number 1: the simulator takes it once

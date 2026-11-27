@@ -14,6 +14,10 @@ config ?= ./config/default.yaml
 # Usage: make up build=true
 build ?= false
 
+# Datacenter - set to 'true' to replay the workload with dc-mock instead of reading the in-vitro one
+# Usage: make up mock=true
+mock ?= false
+
 # Virtual environment detection
 VENV := .venv
 PYTHON := $(VENV)/bin/python
@@ -24,7 +28,7 @@ UV_BIN ?= $(shell command -v uv 2> /dev/null || echo "$(HOME)/.local/bin/uv")
 # Core Commands
 # =============================================================================
 
-## up: Start OpenDT services (use build=true to rebuild images)
+## up: Start OpenDT services (use build=true to rebuild images, mock=true for the replayed workload)
 up:
 	@echo ""
 	@echo "Starting OpenDT..."
@@ -33,7 +37,7 @@ up:
 	@# the config first: a config the services would reject leaves the running twin as it is
 	@$(PYTHON) scripts/opendt_cli.py check --config $(config)
 	@$(MAKE) --no-print-directory clean-volumes
-	@$(PYTHON) scripts/opendt_cli.py init --config $(config)
+	@$(PYTHON) scripts/opendt_cli.py init --config $(config) $(if $(filter true,$(mock)),--mock)
 	@RUN_ID=$$(cat .run_id) && \
 	if [ ! -f "data/$$RUN_ID/.env" ]; then \
 		echo "Error: data/$$RUN_ID/.env not found after initialization"; \
@@ -105,7 +109,7 @@ setup:
 test:
 	@if [ ! -f "$(PYTEST)" ]; then $(MAKE) setup; fi
 	@# each suite from its own folder, as their packages would clash in one session
-	@for dir in libs/common services/api services/dc-mock services/simulator services/calibrator services/grafana; do \
+	@for dir in libs/common services/api services/dc-mock services/dc-vitro services/simulator services/calibrator services/grafana; do \
 		echo ""; echo "Testing $$dir..."; \
 		(cd $$dir && ../../$(PYTHON) -m pytest tests -q) || exit 1; \
 	done

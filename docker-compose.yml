@@ -102,6 +102,36 @@ services:
     networks:
       - opendt-network
     command: python -m dc_mock.main
+    # Only start for a replayed workload instead of the in-vitro datacenter (make up mock=true)
+    profiles:
+      - mock
+
+  dc-vitro:
+    build:
+      context: .
+      dockerfile: services/dc-vitro/Dockerfile
+    container_name: ${COMPOSE_PROJECT_NAME:-opendt}-dc-vitro
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      CONFIG_FILE: /app/config.yaml
+      PYTHONUNBUFFERED: 1
+    volumes:
+      # Mount source code for hot reload
+      - ./services/dc-vitro:/app/services/dc-vitro
+      - ./libs/common:/app/libs/common
+      # Mount configuration file
+      - ${CONFIG_PATH:-./config/default.yaml}:/app/config.yaml:ro
+      # The ssh key and known_hosts that services.dc-vitro.ssh of the configuration uses
+      - ${DC_VITRO_SSH_DIR:-~/.ssh}:/ssh:ro
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    networks:
+      - opendt-network
+    command: python -m dc_vitro.main
+    # The datacenter by default; dc-mock takes its place with make up mock=true
+    profiles:
+      - vitro
 
   simulator:
     build:

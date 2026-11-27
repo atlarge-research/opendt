@@ -65,6 +65,7 @@ opendt/
 |---------|-------------|
 | `make up` | Start all services |
 | `make up config=path/to/config.yaml` | Start with custom configuration |
+| `make up mock=true` | Start with the replayed workload (dc-mock) instead of the in-vitro datacenter (dc-vitro) |
 | `make down` | Stop all services |
 | `make setup` | Install development dependencies |
 | `make test` | Run tests |

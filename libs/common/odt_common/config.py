@@ -31,6 +31,10 @@ class KafkaTopicConfig(Strict):
 TOPICS = {
     "workload": {"name": "dc.workload", "config": {"retention.ms": "86400000"}},  # 24 hours
     "power": {"name": "dc.power", "config": {"retention.ms": "3600000"}},  # 1 hour
+    # dc-vitro: the in-vitro datacenter's cluster state, per-job resource samples, observer events
+    "status": {"name": "dc.status", "config": {"retention.ms": "86400000"}},
+    "resource_usage": {"name": "dc.resource_usage", "config": {"retention.ms": "86400000"}},
+    "events": {"name": "dc.events", "config": {"retention.ms": "86400000"}},
     # compacted: the latest topology, kept at least an hour
     "topology": {
         "name": "dc.topology",
@@ -81,6 +85,21 @@ class DcMockConfig(Strict):
     )
 
 
+class DcVitroConfig(Strict):
+    """DC-Vitro service configuration: where the in-vitro datacenter's observer files are."""
+
+    ssh: list[str] = Field(
+        default_factory=list,
+        description="Command reaching the host that has kubectl, e.g. ['ssh', '-i', KEY, HOST]; "
+        "empty runs kubectl where dc-vitro runs",
+    )
+    namespace: str = Field(default="fns-demo", description="Namespace of the observer's pod")
+    pod: str = Field(default="deployment/image-batch-adapter", description="Pod of the observer")
+    container: str = Field(default="opendt-observer", description="Container of the observer")
+    state_dir: str = Field(default="/var/lib/opendt", description="Folder of the observer's files")
+    poll_seconds: float = Field(default=5, description="Seconds between two reads", gt=0)
+
+
 class SimulatorConfig(Strict):
     """Simulator service configuration."""
 
@@ -113,6 +132,7 @@ class ServicesConfig(Strict):
     """Configuration for all services."""
 
     dc_mock: DcMockConfig = Field(alias="dc-mock")
+    dc_vitro: DcVitroConfig = Field(alias="dc-vitro", default_factory=lambda: DcVitroConfig())
     simulator: SimulatorConfig
     calibrator: CalibratorConfig | None = Field(
         None, description="Calibrator config (only required if calibration_enabled=true)"
