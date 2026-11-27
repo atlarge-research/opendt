@@ -98,6 +98,18 @@ class DcVitroConfig(Strict):
     container: str = Field(default="opendt-observer", description="Container of the observer")
     state_dir: str = Field(default="/var/lib/opendt", description="Folder of the observer's files")
     poll_seconds: float = Field(default=5, description="Seconds between two reads", gt=0)
+    history_minutes: float = Field(
+        default=0,
+        description="How far back dc-vitro starts in the observer's files: 0 = when it starts, "
+        "N = N minutes before (their beginning if they are younger), -1 = their beginning",
+    )
+
+    @field_validator("history_minutes")
+    @classmethod
+    def validate_history_minutes(cls, v: float) -> float:
+        if v != -1 and v < 0:
+            raise ValueError("history_minutes must be 0 or more, or -1 (from the beginning)")
+        return v
 
 
 class SimulatorConfig(Strict):

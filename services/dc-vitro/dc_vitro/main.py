@@ -11,7 +11,7 @@ import sys
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from odt_common import load_config_from_env
 from odt_common.config import DcVitroConfig
@@ -35,17 +35,23 @@ FILES = {
 class Progress:
     """How far dc-vitro has read and sent."""
 
-    offsets: dict[str, int] = field(default_factory=lambda: dict.fromkeys(FILES, 0))
+    # where the next read of each file starts; None until the file is first reached
+    offsets: dict[str, int | None] = field(default_factory=lambda: dict.fromkeys(FILES))
     pods: dict[str, str] = field(default_factory=dict)  # the pod each file was last read from
     tasks: int = 0  # the jobs sent so far, which number them
     noted: str | None = None  # the new pod the last note was about
+    since: datetime | None = (
+        None  # records the datacenter wrote before are not sent; None sends all
+    )
 
+
+END = 2**62  # past the end of any file: such a read tells only the file's size and pod
 
 # runs in the pod: the file's size and the pod's name on the first line, then its bytes from the offset on
 TAIL = (
     "import os,sys\n"
-    "f=open(sys.argv[1],'rb');f.seek(0,2);print(f.tell(),os.environ.get('HOSTNAME',''),flush=True)\n"
-    "f.seek(int(sys.argv[2]));sys.stdout.buffer.write(f.read())\n"
+    "f=open(sys.argv[1],'rb');f.seek(0,2);n=f.tell();print(n,os.environ.get('HOSTNAME',''),flush=True)\n"
+    "f.seek(min(int(sys.argv[2]),n));sys.stdout.buffer.write(f.read())\n"  # a seek far past the end fails
 )
 
 
@@ -94,6 +100,19 @@ def heartbeat(tasks: list[dict]) -> dict | None:
     return {"message_type": "heartbeat", "timestamp": latest} if latest else None
 
 
+def before(record: dict, since: datetime | None) -> bool:
+    """Whether the datacenter wrote the record before `since`: a job at its completion, a resource
+    sample at its observation, the others at their timestamp. A record without a time is not before."""
+    source = record.get("source")
+    stamps = [source.get("completion_time") if isinstance(source, dict) else None]
+    stamps += [record.get(key) for key in ("observation_time", "capture_time", "timestamp")]
+    try:
+        time = datetime.fromisoformat(next(stamp for stamp in stamps if stamp))
+    except (StopIteration, TypeError, ValueError):
+        return False
+    return since is not None and (time if time.tzinfo else time.replace(tzinfo=UTC)) < since
+
+
 def numbered(record: dict, number: int) -> dict:
     """The job as the simulator gets it, under dc-vitro's own number: the observer numbers its jobs
     from 1 again in every new pod, and the simulator takes a number it has seen for a repeat. The
@@ -125,8 +144,17 @@ def poll(
     for file, topic in FILES.items():
         try:
             previous, offset = progress.pods.get(file), progress.offsets[file]
+            if offset is None and config.history_minutes == 0:
+                # from now on: the file's history is not even read
+                size, _, pod = (
+                    run(command(config, file, END)).partition(b"\n")[0].decode().partition(" ")
+                )
+                progress.pods[file], progress.offsets[file] = pod, int(size)
+                continue
+            offset = offset or 0  # with a history, the file is read from its beginning
             output = run(command(config, file, offset))
             records, offset, pod = read_new(output, offset, previous)
+            records = [record for record in records if not before(record, progress.since)]
             if previous not in (None, pod) and progress.noted != pod:  # one note per new pod
                 publish("events", replaced(file, previous, pod))
                 progress.noted = pod
@@ -168,7 +196,10 @@ def main() -> int:
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
 
     producer = get_kafka_producer()
-    progress = Progress()  # every file from its start: a run of the twin begins with empty topics
+    history = vitro.history_minutes
+    since = None if history < 0 else datetime.now(UTC) - timedelta(minutes=history)
+    logger.info(f"Sending what the datacenter wrote since {since or 'the beginning of its files'}")
+    progress = Progress(since=since)
     while not stop.is_set():
         poll(vitro, progress, lambda topic, record: send_message(producer, topics[topic], record))
         stop.wait(vitro.poll_seconds)

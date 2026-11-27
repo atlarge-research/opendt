@@ -53,15 +53,20 @@ def pod(files: dict[str, bytes], name: str = "adapter-1"):
     return run
 
 
-def polled(files, progress, name="adapter-1"):
+def polled(files, progress, name="adapter-1", config=None):
     published = []
     main.poll(
-        DcVitroConfig(),
+        config or DcVitroConfig(),
         progress,
         lambda topic, record: published.append((topic, record)),
         pod(files, name),
     )
     return published
+
+
+def started():
+    """The progress of a dc-vitro that has reached every file, at its start."""
+    return main.Progress(offsets=dict.fromkeys(main.FILES, 0))
 
 
 def job(number):
@@ -72,7 +77,7 @@ def job(number):
 
 def test_each_record_is_published_once_from_where_the_last_read_stopped():
     files = {"cluster-state.jsonl": b'{"n": 1}\n{"n": 2}\n{"n":'}  # the third line is being written
-    progress = main.Progress()
+    progress = started()
 
     assert polled(files, progress) == [("status", {"n": 1}), ("status", {"n": 2})]
     assert polled(files, progress) == []  # nothing new, the half line still waits
@@ -83,7 +88,7 @@ def test_each_record_is_published_once_from_where_the_last_read_stopped():
 
 def test_every_file_goes_to_its_topic_and_a_missing_file_does_not_stop_the_others():
     files = {"workload.jsonl": job(7), "observer-events.jsonl": b'{"e": 1}\n'}
-    progress = main.Progress()
+    progress = started()
 
     (_, task), beat, event = polled(files, progress)
     # the heartbeat follows the finished job, at its completion
@@ -96,7 +101,7 @@ def test_every_file_goes_to_its_topic_and_a_missing_file_does_not_stop_the_other
 
 def test_a_file_that_shrank_is_read_from_its_start_and_a_broken_line_is_skipped():
     files = {"resource-snapshots.jsonl": b'{"n": 1}\n{"n": 2}\n'}
-    progress = main.Progress()
+    progress = started()
     polled(files, progress)
 
     files["resource-snapshots.jsonl"] = b'bad\n{"n": 9}\n'
@@ -106,7 +111,7 @@ def test_a_file_that_shrank_is_read_from_its_start_and_a_broken_line_is_skipped(
 
 def test_a_new_pod_is_noted_once_and_read_from_its_start_even_with_longer_files():
     files = {"cluster-state.jsonl": b'{"n": 1}\n', "observer-events.jsonl": b'{"e": 1}\n'}
-    progress = main.Progress()
+    progress = started()
     polled(files, progress)
 
     # another pod, its files already longer than what was read of the first
@@ -130,7 +135,7 @@ def test_a_new_pod_is_noted_once_and_read_from_its_start_even_with_longer_files(
 
 
 def test_jobs_keep_dc_vitros_own_numbers_across_pods():
-    progress = main.Progress()
+    progress = started()
     first = polled({"workload.jsonl": job(1) + job(2)}, progress)
     polled({"workload.jsonl": job(1)}, progress, "adapter-2")  # the new pod is noticed
     second = polled({"workload.jsonl": job(1)}, progress, "adapter-2")  # and numbers from 1 again
@@ -168,7 +173,7 @@ def test_a_line_or_a_job_that_cannot_be_used_does_not_stop_the_file():
         "cluster-state.jsonl": b'{"n": 1}\nnull\n[1]\nnot json\n{"n": 2}\n',
         "workload.jsonl": job(3) + jobs + job(4),
     }
-    progress = main.Progress()
+    progress = started()
 
     *tasks, beat = [record for topic, record in polled(files, progress) if topic == "workload"]
     # the jobs around the broken ones arrive, numbered without a gap
@@ -183,7 +188,7 @@ def test_a_line_or_a_job_that_cannot_be_used_does_not_stop_the_file():
 
 def test_after_kafka_fails_the_records_come_again_under_the_same_numbers():
     files = {"workload.jsonl": job(1) + job(2)}
-    progress, sent = main.Progress(), []
+    progress, sent = started(), []
 
     def kafka(topic, record):
         if len(sent) == 1 and "failed" not in progress.pods:  # the second record, once
@@ -194,3 +199,47 @@ def test_after_kafka_fails_the_records_come_again_under_the_same_numbers():
     for _ in range(2):
         main.poll(DcVitroConfig(), progress, kafka, pod(files))
     assert sent == [1, 1, 2, None]  # job 1 twice under number 1: the simulator takes it once
+
+
+def test_dc_vitro_sends_what_is_written_after_it_starts_not_the_history():
+    files = {"cluster-state.jsonl": b'{"n": 1}\n{"n": 2}\n', "workload.jsonl": job(1)}
+    progress = main.Progress()
+
+    assert polled(files, progress) == []  # what the files held before is not sent
+    assert polled(files, progress) == []
+
+    files["cluster-state.jsonl"] += b'{"n": 3}\n'
+    files["workload.jsonl"] += job(2)
+    (_, task), _beat, status = polled(files, progress)
+    assert status == ("status", {"n": 3})
+    assert (task["task"]["id"], task["source"]["observer_task_id"]) == (1, 2)  # numbered from 1
+
+
+def test_with_a_history_dc_vitro_starts_that_many_minutes_back():
+    def state(minute):
+        return json.dumps({"timestamp": f"2026-11-27T10:{minute:02d}:00+00:00"}).encode() + b"\n"
+
+    files = {"cluster-state.jsonl": state(0) + state(50) + state(58)}
+    now = main.datetime(2026, 11, 27, 11, 0, tzinfo=main.UTC)
+
+    def sent(minutes):
+        config = DcVitroConfig(history_minutes=minutes)
+        since = None if minutes < 0 else now - main.timedelta(minutes=minutes)
+        records = polled(files, main.Progress(since=since), config=config)
+        return [record["timestamp"][14:16] for _, record in records]
+
+    assert sent(0) == []  # from when it starts
+    assert sent(5) == ["58"]  # the last 5 minutes
+    assert sent(15) == ["50", "58"]
+    assert sent(100) == ["00", "50", "58"]  # further back than the files go: from their beginning
+    assert sent(-1) == ["00", "50", "58"]  # from their beginning
+
+
+def test_a_job_counts_by_its_completion_and_a_record_without_a_time_is_sent():
+    since = main.datetime(2026, 10, 5, 9, 30, 30, tzinfo=main.UTC)
+    assert not main.before(
+        TASK, since
+    )  # submitted at 09:30:00, before; completed at 09:30:40, after
+    assert main.before({**TASK, "source": {"completion_time": "2026-10-05T09:30:10+00:00"}}, since)
+    assert not main.before({"n": 1}, since)
+    assert not main.before(TASK, None)

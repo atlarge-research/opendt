@@ -1,4 +1,4 @@
-.PHONY: up down clean-volumes help test setup clean-env lint
+.PHONY: up down clean-volumes export-vitro help test setup clean-env lint
 
 # Default target
 .DEFAULT_GOAL := help
@@ -70,6 +70,10 @@ down:
 	fi
 	@echo "Done."
 	@echo ""
+
+## export-vitro: Write what dc-vitro collected on Kafka to data/<run id>/vitro/, a JSONL file per topic
+export-vitro:
+	@RUN_ID=$$(cat .run_id) && set -a && . ./data/$$RUN_ID/.env && set +a && docker compose $$PROFILE_FLAG exec dc-vitro python -m dc_vitro.export
 
 ## clean-volumes: Stop containers and delete all persistent volumes
 clean-volumes:
