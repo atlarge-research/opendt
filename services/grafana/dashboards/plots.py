@@ -152,6 +152,29 @@ def colored(name, colors, **props):
 
 
 ROWS = {
+    # the in-vitro datacenter itself, as dc-vitro observes it; the rows below are the twin's simulation
+    "Datacenter, observed": {
+        "observed": timeseries(
+            "Jobs and workers, observed",
+            f"{API}/api/datacenter" + RANGE,
+            "Jobs, workers",
+            {
+                "Jobs waiting": YELLOW,
+                "Jobs running": BLUE,
+                "Workers taking jobs": GREEN,
+                "Workers": GREY,
+            },
+            [
+                ("jobs_waiting", "Jobs waiting"),
+                ("jobs_running", "Jobs running"),
+                ("workers_taking_jobs", "Workers taking jobs"),
+                ("workers", "Workers"),
+            ],
+            unit="locale",
+            decimals=0,
+            apart=["Workers"],
+        ),
+    },
     "Performance": {
         "scheduling-now": stat(
             "Overview",

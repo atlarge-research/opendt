@@ -1,0 +1,20 @@
+# OpenDT on node9 of the AtLarge cluster, twinning the in-vitro datacenter Continuum runs there
+# (application/image_batch of its branch codex/fns-2026-10-08). Start with: make up config=config/node9.yaml
+
+global:
+  speed_factor: 1  # of dc-mock's replay; dc-vitro follows the datacenter as it runs
+
+services:
+  dc-mock:
+    workload: "SURF"  # only for make up mock=true
+
+  dc-vitro:
+    # kubectl runs on the control node of the cluster, reached with the key Continuum made (~/.ssh, at /ssh)
+    # and only if it is the node ~/.ssh/known_hosts knows, where Continuum records its guests
+    ssh: ["ssh", "-i", "/ssh/id_rsa_continuum", "-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile=/ssh/known_hosts", "-o", "LogLevel=ERROR", "cloud_controller_ds18@192.168.158.2"]
+    namespace: fns-demo  # of the observer's pod; a capture run has its own
+    cluster: node9
+    history_minutes: 0  # from when the twin starts; -1 = all the observer has, N = the last N minutes
+
+  simulator:
+    simulation_frequency_minutes: 5

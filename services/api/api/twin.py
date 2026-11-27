@@ -80,14 +80,16 @@ def topology(window: Path) -> dict:
 
 
 def setup(topology: dict) -> dict:
-    """Servers, power-model exponent r, and carbon zone of a topology."""
+    """Servers, power-model exponent r, and carbon zone of a topology; no zone without a power source,
+    as for the topology dc-vitro builds from an in-vitro datacenter."""
     cluster = topology["clusters"][0]
     hosts = cluster["hosts"]
+    source = cluster.get("powerSource")
     return {
         "servers": " + ".join(summary(host) for host in hosts),
         "hosts": hosts[0]["count"],  # of the first group, the control panel's Hosts
         "calibration_factor": hosts[0]["cpuPowerModel"]["calibrationFactor"],
-        "carbon_zone": zone(cluster["powerSource"]["carbonTracePath"]),
+        "carbon_zone": zone(source["carbonTracePath"]) if source else None,
     }
 
 
@@ -257,6 +259,9 @@ def events(run_dir: Path) -> pd.DataFrame:
 def accuracy(run_dir: Path, power: pd.DataFrame, minutes: int = 60) -> pd.DataFrame:
     """Per period of `minutes`: the MAPE [%] of OpenDT's power vs. the measured power, the mean error [kW] (above 0,
     OpenDT predicts more), the error [%] of the energy so far, and the r the twin ran with by then."""
+    # no measured power to compare with, as for an in-vitro datacenter
+    if power.empty or power["actual_power"].isna().all():
+        return pd.DataFrame(columns=["timestamp", "mape", "error_kw", "energy_error_pct", "r"])
     period = f"{minutes}min"
     by_period = power["timestamp"].dt.floor(period)
     error = power["simulated_power"] - power["actual_power"]

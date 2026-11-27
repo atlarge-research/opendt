@@ -14,7 +14,9 @@ class PowerDataPoint(BaseModel):
 
     timestamp: datetime = Field(..., description="Timestamp (ISO 8601 format)")
     simulated_power: float = Field(..., description="Simulated power draw in Watts")
-    actual_power: float = Field(..., description="Actual power draw in Watts")
+    actual_power: float | None = Field(
+        ..., description="Actual power draw in Watts; None where it is not measured"
+    )
 
 
 class PowerDataResponse(BaseModel):
@@ -44,7 +46,8 @@ def query(
     run: Path, workload: WorkloadContext, interval_seconds: int, start_time: datetime | None
 ) -> PowerDataResponse:
     """The simulated power (the run's agg_results.parquet) and the measured power, interpolated every
-    `interval_seconds` where both have data, from `start_time` on."""
+    `interval_seconds` where both have data, from `start_time` on; the simulated power alone when none is
+    measured in its time, as for an in-vitro datacenter."""
     df = pd.read_parquet(
         run / "simulator" / "agg_results.parquet", columns=["timestamp", "power_draw"]
     )
@@ -57,16 +60,23 @@ def query(
         )
     first = max(simulated.index.min(), measured.index.min())
     last = min(simulated.index.max(), measured.index.max())
-    grid = pd.date_range(first, last, freq=f"{interval_seconds}s")
+    if first <= last:
+        grid = pd.date_range(first, last, freq=f"{interval_seconds}s")
+        actual = on_grid(measured, grid).to_numpy()
+    else:
+        grid = pd.date_range(
+            simulated.index.min(), simulated.index.max(), freq=f"{interval_seconds}s"
+        )
+        actual = float("nan")
     aligned = pd.DataFrame(
-        {
-            "simulated_power": on_grid(simulated, grid).to_numpy(),
-            "actual_power": on_grid(measured, grid).to_numpy(),
-        },
-        index=grid,
-    ).dropna()
+        {"simulated_power": on_grid(simulated, grid).to_numpy(), "actual_power": actual}, index=grid
+    ).dropna(subset=["simulated_power"] if first > last else None)
     data = [
-        PowerDataPoint(timestamp=t.to_pydatetime(), simulated_power=float(s), actual_power=float(a))
+        PowerDataPoint(
+            timestamp=t.to_pydatetime(),
+            simulated_power=float(s),
+            actual_power=None if pd.isna(a) else float(a),
+        )
         for t, s, a in aligned.itertuples()
     ]
     metadata = {

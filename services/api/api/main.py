@@ -263,6 +263,24 @@ def get_cluster(
     return rows(cut)
 
 
+@app.get("/api/datacenter")
+def get_datacenter(
+    start: datetime | None = None,
+    end: datetime | None = None,
+    points: Annotated[int, Query(gt=0)] = 1000,
+):
+    """The in-vitro datacenter as dc-vitro observes it: per cluster state, the jobs waiting and running,
+    and the workers, all and those that take jobs; about `points` of them, counted from the latest. No
+    rows for a replayed workload, which has no observed state."""
+    path = run_dir() / "vitro" / "observed.jsonl"
+    if not path.exists() or not path.stat().st_size:
+        return Response('{"data": []}', media_type="application/json")
+    observed = pd.read_json(path, lines=True).set_index("timestamp").sort_index()[start:end]
+    observed = observed.iloc[:: -max(1, len(observed) // points)][::-1].reset_index()
+    data = observed.to_json(orient="records", date_format="iso")
+    return Response(f'{{"data": {data}}}', media_type="application/json")
+
+
 @app.get("/api/totals")
 def get_totals(period: Literal[tuple(twin.PERIODS)] = "day"):
     """Energy [kWh], CO2 [kg], and embodied CO2 [kg] per period; the last period runs up to the twin's time."""

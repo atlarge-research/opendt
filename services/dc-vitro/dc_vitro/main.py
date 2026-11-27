@@ -4,14 +4,17 @@ of dc-mock."""
 
 import json
 import logging
+import os
 import shlex
 import signal
 import subprocess
 import sys
 import threading
+import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from odt_common import load_config_from_env
 from odt_common.config import DcVitroConfig
@@ -40,9 +43,30 @@ class Progress:
     pods: dict[str, str] = field(default_factory=dict)  # the pod each file was last read from
     tasks: int = 0  # the jobs sent so far, which number them
     noted: str | None = None  # the new pod the last note was about
-    since: datetime | None = (
-        None  # records the datacenter wrote before are not sent; None sends all
-    )
+    # records the datacenter wrote before `since` are not sent; None sends all
+    since: datetime | None = None
+    topology: dict | None = None  # the topology the API has, sent last
+
+
+def load(path: Path, since: datetime | None) -> Progress:
+    """The progress a run of the twin saved, to go on from there after a restart of dc-vitro: the same
+    offsets, so no record comes twice or is missed, and the same count, so the jobs keep their numbers.
+    A new run starts from `since`."""
+    if not path.exists():
+        return Progress(since=since)
+    saved = json.loads(path.read_text())
+    since = datetime.fromisoformat(saved["since"]) if saved["since"] else None
+    offsets = dict.fromkeys(FILES) | saved["offsets"]
+    return Progress(offsets, saved["pods"], saved["tasks"], saved["noted"], since)
+
+
+def save(path: Path, progress: Progress) -> None:
+    """Keep the progress in the run's folder; written aside first, so a crash leaves the last one whole."""
+    kept = {"offsets": progress.offsets, "pods": progress.pods, "tasks": progress.tasks}
+    kept |= {"noted": progress.noted, "since": progress.since and progress.since.isoformat()}
+    aside = path.with_suffix(".tmp")
+    aside.write_text(json.dumps(kept))
+    aside.replace(path)
 
 
 END = 2**62  # past the end of any file: such a read tells only the file's size and pod
@@ -113,6 +137,71 @@ def before(record: dict, since: datetime | None) -> bool:
     return since is not None and (time if time.tzinfo else time.replace(tzinfo=UTC)) < since
 
 
+def topology(status: dict, config: DcVitroConfig) -> dict | None:
+    """The topology of a cluster state: each worker that is ready and takes new jobs, by its name;
+    None without such a worker, as a topology needs a host. The power model is linear (mse with
+    r = 1) between the configured idle and full power, which the datacenter does not measure."""
+    power = {"modelType": "mse", "calibrationFactor": 1}
+    power |= {
+        "power": config.max_power,
+        "idlePower": config.idle_power,
+        "maxPower": config.max_power,
+    }
+    hosts = [
+        {
+            "name": worker["node_name"],
+            "count": 1,
+            "cpu": {
+                "coreCount": int(worker["allocatable_cpu_count"]),
+                "coreSpeed": config.core_speed,
+            },
+            # OpenDT's unit of memory: 1 GB is 1,000,000
+            "memory": {"memorySize": round(worker["allocatable_memory_mb"] * 1000)},
+            "cpuPowerModel": power,
+        }
+        for worker in status.get("workers", [])
+        if worker["ready"] and worker["schedulable"]
+    ]
+    return {"clusters": [{"name": config.cluster, "hosts": hosts}]} if hosts else None
+
+
+def put(config: DcVitroConfig, topology: dict) -> None:
+    """Give the topology to OpenDT's API, which sends it to the simulator; raises if it refuses."""
+    request = urllib.request.Request(
+        f"{config.api_url}/api/topology",
+        data=json.dumps(topology).encode(),
+        headers={"Content-Type": "application/json"},
+        method="PUT",
+    )
+    urllib.request.urlopen(request, timeout=10).close()
+
+
+def follow(config: DcVitroConfig, progress: Progress, status: dict, put=put) -> None:
+    """Send the topology of the cluster state when it differs from the one sent last: a worker came,
+    went, or started or stopped taking jobs. A failure is tried again with the next cluster state."""
+    try:
+        new = topology(status, config)
+        if new and new != progress.topology:
+            put(config, new)
+            progress.topology = new
+            logger.info(f"Topology: {[host['name'] for host in new['clusters'][0]['hosts']]}")
+    except Exception as error:
+        logger.warning(f"Could not send the topology: {error!r}")
+
+
+def observed(status: dict) -> dict:
+    """What the Dashboard plots of a cluster state: its time, the jobs waiting and running, and the
+    workers, all and those that take jobs."""
+    counts = status.get("counts", {})
+    return {
+        "timestamp": status.get("timestamp"),
+        "jobs_waiting": counts.get("queued_jobs"),
+        "jobs_running": counts.get("active_jobs"),
+        "workers": counts.get("workers"),
+        "workers_taking_jobs": counts.get("ready_schedulable_workers"),
+    }
+
+
 def numbered(record: dict, number: int) -> dict:
     """The job as the simulator gets it, under dc-vitro's own number: the observer numbers its jobs
     from 1 again in every new pod, and the simulator takes a number it has seen for a repeat. The
@@ -138,6 +227,7 @@ def poll(
     progress: Progress,
     publish: Callable[[str, dict], None],
     run: Callable[[list[str]], bytes] = run,
+    put: Callable[[DcVitroConfig, dict], None] = put,
 ) -> None:
     """Publish what each file gained since the last poll, and a heartbeat after newly finished jobs;
     a file that cannot be read waits for the next poll."""
@@ -174,6 +264,8 @@ def poll(
                 publish(topic, record)
             if beat := heartbeat(finished):
                 publish(topic, beat)
+            if topic == "status" and records:
+                follow(config, progress, records[-1], put)
             # after the records are on Kafka: a failure resends them under the same numbers, never skips
             progress.pods[file], progress.offsets[file], progress.tasks = pod, offset, tasks
         except Exception as error:
@@ -199,10 +291,22 @@ def main() -> int:
     history = vitro.history_minutes
     since = None if history < 0 else datetime.now(UTC) - timedelta(minutes=history)
     logger.info(f"Sending what the datacenter wrote since {since or 'the beginning of its files'}")
-    progress = Progress(since=since)
-    while not stop.is_set():
-        poll(vitro, progress, lambda topic, record: send_message(producer, topics[topic], record))
-        stop.wait(vitro.poll_seconds)
+    # the API reads a run's folder, not Kafka: the cluster states it plots go there too
+    folder = Path(os.getenv("DATA_DIR", "/app/data")) / os.environ["RUN_ID"] / "vitro"
+    folder.mkdir(parents=True, exist_ok=True)
+    progress = load(folder / "progress.json", since)
+    with (folder / "observed.jsonl").open("a") as file:
+
+        def publish(topic: str, record: dict) -> None:
+            send_message(producer, topics[topic], record)
+            if topic == "status":
+                file.write(json.dumps(observed(record)) + "\n")
+                file.flush()
+
+        while not stop.is_set():
+            poll(vitro, progress, publish)
+            save(folder / "progress.json", progress)
+            stop.wait(vitro.poll_seconds)
     producer.close()
     return 0
 

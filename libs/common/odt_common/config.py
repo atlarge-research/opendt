@@ -98,6 +98,13 @@ class DcVitroConfig(Strict):
     container: str = Field(default="opendt-observer", description="Container of the observer")
     state_dir: str = Field(default="/var/lib/opendt", description="Folder of the observer's files")
     poll_seconds: float = Field(default=5, description="Seconds between two reads", gt=0)
+    api_url: str = Field(
+        default="http://api:8000", description="OpenDT's API, which takes the topology"
+    )
+    cluster: str = Field(default="datacenter", description="Name of the topology's cluster")
+    core_speed: float = Field(default=2400, description="MHz of a core of a worker", gt=0)
+    idle_power: float = Field(default=100, description="Watts of an idle worker", ge=0)
+    max_power: float = Field(default=200, description="Watts of a fully used worker", gt=0)
     history_minutes: float = Field(
         default=0,
         description="How far back dc-vitro starts in the observer's files: 0 = when it starts, "

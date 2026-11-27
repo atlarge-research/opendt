@@ -80,6 +80,12 @@ def init(
     run_id = now.strftime("%Y_%m_%d_%H_%M_%S")
     data_dir = ROOT / "data" / run_id
     data_dir.mkdir(parents=True, exist_ok=True)
+    # the services write their results as their containers' users, which need not be the user who
+    # starts the twin: each in its own folder, sticky as /tmp. The run's folder itself, with the
+    # .env that make reads, stays writable by that user alone.
+    for service in ("simulator", "calibrator"):
+        (data_dir / service).mkdir(exist_ok=True)
+        (data_dir / service).chmod(0o1777)
     config_copy = data_dir / "config.yaml"
     shutil.copy2(config_path, config_copy)
     metadata = {

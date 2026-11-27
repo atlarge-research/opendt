@@ -2,7 +2,7 @@
 
 import pandas as pd
 import pytest
-from api import twin
+from api import levers, twin
 from conftest import JOBS, write_window
 from odt_common.odc_runner import COLUMNS
 
@@ -142,6 +142,28 @@ def test_status(run_dir):
 def test_carbon_zone(tmp_path):
     write_window(tmp_path, 1, 5, hosts=277, active=[1], zone_path=twin.CARBON_TRACES["RO"])
     assert twin.status(tmp_path)["carbon_zone"] == "RO"
+
+
+def test_a_topology_without_a_power_source_has_no_zone_and_takes_one():
+    # as dc-vitro builds it from an in-vitro datacenter, where nothing tells the CO2 zone
+    power = {
+        "modelType": "mse",
+        "power": 200,
+        "idlePower": 100,
+        "maxPower": 200,
+        "calibrationFactor": 1,
+    }
+    host = {"name": "cloud0", "count": 1, "cpu": {"coreCount": 2, "coreSpeed": 2400}}
+    host |= {"memory": {"memorySize": 7845}, "cpuPowerModel": power}
+    topology = {"clusters": [{"name": "node9", "hosts": [host]}]}
+
+    assert twin.setup(topology)["carbon_zone"] is None
+    changed = levers.topology(None, topology, zone="RO")
+    assert twin.setup(changed)["carbon_zone"] == "RO"
+
+
+def test_no_measured_power_gives_no_accuracy(run_dir):
+    assert twin.accuracy(run_dir, pd.DataFrame()).empty  # nothing to compare the twin's power with
 
 
 def test_opendc_writes_the_columns_read():

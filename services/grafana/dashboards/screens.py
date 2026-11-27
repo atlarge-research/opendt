@@ -90,7 +90,7 @@ def top(uid, plots=(), period=True):
 
 
 # the rows a fresh screen shows; ☰ Plots shows the others
-SHOWN = ("Performance", "Twin accuracy")
+SHOWN = ("Datacenter, observed", "Performance", "Twin accuracy")
 
 
 def listed(title):

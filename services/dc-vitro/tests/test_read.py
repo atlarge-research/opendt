@@ -7,7 +7,7 @@ import sys
 
 from dc_vitro import main
 from odt_common.config import DcVitroConfig
-from odt_common.models import Task
+from odt_common.models import Task, Topology
 
 COMPLETED = "2026-10-05T09:30:40+00:00"
 FRAGMENT = {"id": 7, "duration": 5000, "cpu_count": 1, "cpu_usage": 1992.0}
@@ -53,13 +53,14 @@ def pod(files: dict[str, bytes], name: str = "adapter-1"):
     return run
 
 
-def polled(files, progress, name="adapter-1", config=None):
+def polled(files, progress, name="adapter-1", config=None, put=lambda config, topology: None):
     published = []
     main.poll(
         config or DcVitroConfig(),
         progress,
         lambda topic, record: published.append((topic, record)),
         pod(files, name),
+        put,
     )
     return published
 
@@ -243,3 +244,110 @@ def test_a_job_counts_by_its_completion_and_a_record_without_a_time_is_sent():
     assert main.before({**TASK, "source": {"completion_time": "2026-10-05T09:30:10+00:00"}}, since)
     assert not main.before({"n": 1}, since)
     assert not main.before(TASK, None)
+
+
+def state(*workers):
+    """A line of cluster-state.jsonl with `workers`, each (name, ready, schedulable)."""
+    workers = [
+        {
+            "node_name": name,
+            "ready": ready,
+            "schedulable": schedulable,
+            "allocatable_cpu_count": 2.0,
+            "allocatable_memory_mb": 7845.87,
+        }
+        for name, ready, schedulable in workers
+    ]
+    return json.dumps({"workers": workers}).encode() + b"\n"
+
+
+def test_the_topology_is_the_workers_that_are_ready_and_take_jobs_by_name():
+    status = json.loads(
+        state(("cloud0", True, True), ("cloud1", True, False), ("cloud2", False, True))
+    )
+    topology = main.topology(status, DcVitroConfig(cluster="node9"))
+
+    [cluster] = Topology(**topology).clusters  # a topology OpenDT accepts
+    [host] = cluster.hosts
+    assert (cluster.name, host.name, host.count) == ("node9", "cloud0", 1)
+    assert (host.cpu.coreCount, host.cpu.coreSpeed, host.memory.memorySize) == (2, 2400, 7845870)
+    power = host.cpuPowerModel
+    assert (power.idlePower, power.maxPower, power.calibrationFactor) == (100, 200, 1)  # linear
+    assert main.topology(json.loads(state(("cloud0", True, False))), DcVitroConfig()) is None
+
+
+def test_the_topology_is_sent_when_the_workers_that_take_jobs_change():
+    sent, progress = [], started()
+
+    def put(config, topology):
+        sent.append([host["name"] for host in topology["clusters"][0]["hosts"]])
+
+    files = {"cluster-state.jsonl": state(("cloud0", True, True), ("cloud1", True, True))}
+    polled(files, progress, put=put)
+    files["cluster-state.jsonl"] += state(
+        ("cloud0", True, True), ("cloud1", True, True)
+    )  # the same
+    polled(files, progress, put=put)
+    files["cluster-state.jsonl"] += state(
+        ("cloud0", True, True), ("cloud1", True, False)
+    )  # one stops
+    polled(files, progress, put=put)
+    files["cluster-state.jsonl"] += state(
+        ("cloud0", True, True), ("cloud1", True, True)
+    )  # and is back
+    polled(files, progress, put=put)
+
+    assert sent == [["cloud0", "cloud1"], ["cloud0"], ["cloud0", "cloud1"]]
+
+
+def test_a_topology_the_api_did_not_take_is_sent_again_and_the_states_still_arrive():
+    calls, progress = [], started()
+
+    def put(config, topology):
+        calls.append(topology)
+        if len(calls) == 1:
+            raise OSError("the API does not answer")
+
+    files = {"cluster-state.jsonl": state(("cloud0", True, True))}
+    assert len(polled(files, progress, put=put)) == 1  # the state is on Kafka all the same
+    files["cluster-state.jsonl"] += state(("cloud0", True, True))
+    polled(files, progress, put=put)
+
+    assert len(calls) == 2 and progress.topology == calls[1]
+
+
+def test_the_dashboard_gets_the_counts_of_a_cluster_state():
+    counts = {"queued_jobs": 3, "active_jobs": 8, "finished_jobs": 0, "workers": 6}
+    status = {
+        "timestamp": "2026-11-27T21:30:00+00:00",
+        "counts": counts | {"ready_schedulable_workers": 4},
+    }
+
+    assert main.observed(status) == {
+        "timestamp": "2026-11-27T21:30:00+00:00",
+        "jobs_waiting": 3,
+        "jobs_running": 8,
+        "workers": 6,
+        "workers_taking_jobs": 4,
+    }
+
+
+def test_after_a_restart_dc_vitro_goes_on_where_it_stopped(tmp_path):
+    saved = tmp_path / "progress.json"
+    since = main.datetime(2026, 10, 5, 9, tzinfo=main.UTC)
+    files = {"workload.jsonl": job(1) + job(2)}
+    progress = main.load(saved, since)  # a new run
+    progress.offsets = dict.fromkeys(main.FILES, 0)
+    polled(files, progress)
+    main.save(saved, progress)
+
+    files["workload.jsonl"] += job(3)  # written while dc-vitro was down
+    again = main.load(saved, main.datetime(2030, 1, 1, tzinfo=main.UTC))  # dc-vitro starts again
+    (_, task), _beat = polled(files, again)
+
+    assert again.since == since  # of the run, not of the restart
+    assert (task["task"]["id"], task["source"]["observer_task_id"]) == (
+        3,
+        3,
+    )  # the next number, once
+    assert polled(files, again) == []

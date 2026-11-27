@@ -1,6 +1,7 @@
 """The dashboard endpoints: the twin's status, the cluster over time, and the control panel."""
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -256,3 +257,25 @@ def test_status_at_start(api, tmp_path, monkeypatch):
     status = {"speed_factor": -1, "calibration": False, "servers": "277 SURF-SARA", "hosts": 277}
     status |= {"calibration_factor": 4, "carbon_zone": "NL"}
     assert main.get_status() == status
+
+
+def test_datacenter_as_observed(api, run_dir):
+    assert data(main.get_datacenter(points=1000)) == []  # a replayed workload has no observed state
+
+    rows = [
+        {"timestamp": f"2026-11-27T21:30:0{n}+00:00", "jobs_waiting": n, "jobs_running": 2}
+        | {"workers": 6, "workers_taking_jobs": 4}
+        for n in range(6)
+    ]
+    (run_dir / "vitro").mkdir()
+    (run_dir / "vitro" / "observed.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+
+    observed = data(main.get_datacenter(points=1000))
+    assert [row["jobs_waiting"] for row in observed] == [0, 1, 2, 3, 4, 5]
+    assert observed[-1] | {"timestamp": 0} == rows[-1] | {"timestamp": 0}
+    # about 3 points, counted from the latest; and from a time on
+    assert [row["jobs_waiting"] for row in data(main.get_datacenter(points=3))] == [1, 3, 5]
+    late = data(
+        main.get_datacenter(start=datetime(2026, 11, 27, 21, 30, 4, tzinfo=UTC), points=1000)
+    )
+    assert [row["jobs_waiting"] for row in late] == [4, 5]
