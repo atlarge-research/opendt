@@ -15,6 +15,12 @@ services:
     namespace: fns-demo  # of the observer's pod; a capture run has its own
     cluster: node9
     history_minutes: 0  # from when the twin starts; -1 = all the observer has, N = the last N minutes
+    # the image-batch Jobs' pods, as Continuum's job submitter labels them; without it, the adapter's own pod
+    # counts as a job, and its worker is never idle
+    jobs_selector: continuum.atlarge.nl/workload=image-batch
+    # scale decisions are automated: plug in a decider here (package.module:factory), or let an external
+    # decision-maker use the API (services/dc-vitro/README.md); dry_run: false applies them for real
+    # decider: my_package.policy:make
 
   simulator:
     simulation_frequency_minutes: 5

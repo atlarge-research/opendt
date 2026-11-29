@@ -5,9 +5,7 @@ of dc-mock."""
 import json
 import logging
 import os
-import shlex
 import signal
-import subprocess
 import sys
 import threading
 import urllib.request
@@ -19,6 +17,9 @@ from pathlib import Path
 from odt_common import load_config_from_env
 from odt_common.config import DcVitroConfig
 from odt_common.utils import get_kafka_producer, send_message
+
+from dc_vitro import automation
+from dc_vitro.kube import kubectl, run
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
@@ -82,15 +83,8 @@ TAIL = (
 def command(config: DcVitroConfig, file: str, offset: int) -> list[str]:
     """The command that prints `file` from `offset` on, out of the observer's container."""
     path = f"{config.state_dir}/{file}"
-    kubectl = ["kubectl", "exec", "-n", config.namespace, config.pod, "-c", config.container]
-    kubectl += ["--", "python", "-c", TAIL, path, str(offset)]
-    # through ssh the remote shell parses the command again, so it goes as one quoted argument
-    return [*config.ssh, shlex.join(kubectl)] if config.ssh else kubectl
-
-
-def run(arguments: list[str]) -> bytes:
-    """The command's output; raises if it fails or takes over 30 s."""
-    return subprocess.run(arguments, capture_output=True, check=True, timeout=30).stdout
+    exec_ = ["exec", "-n", config.namespace, config.pod, "-c", config.container]
+    return kubectl(config, *exec_, "--", "python", "-c", TAIL, path, str(offset))
 
 
 def read_new(output: bytes, offset: int, pod: str | None) -> tuple[list[dict], int, str]:
@@ -295,11 +289,27 @@ def main() -> int:
     folder = Path(os.getenv("DATA_DIR", "/app/data")) / os.environ["RUN_ID"] / "vitro"
     folder.mkdir(parents=True, exist_ok=True)
     progress = load(folder / "progress.json", since)
+    # scale decisions, made automatically by a decider: in process, every decide_seconds, or from outside
+    # through the API; the operator's overrides too. Each applied through the same rails, and recorded
+    decider = automation.load_decider(vitro.decider, vitro)
+    executor = automation.Executor(vitro, folder, decider and decider.name)
+    server = automation.serve(executor)
+    mode = "dry run, only logged" if vitro.dry_run else "live"
+    who = f"the decider {decider.name}" if decider else "no in-process decider"
+    logger.info(f"Taking decisions at {vitro.control_url} ({mode}); {who}")
+    if decider:  # its own thread: a slow decider never holds up reading the datacenter
+
+        def decide() -> None:
+            while not stop.wait(vitro.decide_seconds):
+                automation.automate(executor, decider)
+
+        threading.Thread(target=decide, daemon=True).start()
     with (folder / "observed.jsonl").open("a") as file:
 
         def publish(topic: str, record: dict) -> None:
             send_message(producer, topics[topic], record)
             if topic == "status":
+                executor.observed(observed(record))  # for the decider's next observation
                 file.write(json.dumps(observed(record)) + "\n")
                 file.flush()
 
@@ -307,6 +317,7 @@ def main() -> int:
             poll(vitro, progress, publish)
             save(folder / "progress.json", progress)
             stop.wait(vitro.poll_seconds)
+    server.shutdown()
     producer.close()
     return 0
 

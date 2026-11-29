@@ -3,6 +3,9 @@
 import json
 import os
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -26,6 +29,7 @@ from odt_common.models.topology import (
 )
 from odt_common.utils import get_kafka_producer
 from odt_common.utils.kafka import send_message
+from pydantic import BaseModel, Field
 
 from api import carbon_query, data_dir, hosts, levers, power_query, prefabs, startup, twin
 from api.carbon_query import CarbonDataResponse
@@ -219,6 +223,10 @@ def get_status():
     configured = {
         "speed_factor": config.global_config.speed_factor,
         "calibration": config.global_config.calibration_enabled,
+        # the in-vitro datacenter's workers that take jobs, and whether a scale decision runs kubectl
+        "workers": twin.workers(run_dir()),
+        "scale_mode": "Dry run" if config.services.dc_vitro.dry_run else "Live",
+        "automation": twin.automation(run_dir()),
     }
     if calibrator := config.services.calibrator:  # no calibrator, none of its settings
         configured |= {
@@ -304,13 +312,14 @@ def get_events(
     markers: Literal["on", "off"] = "on",
     by: Literal["Automatic", "Manual"] | None = None,
 ):
-    """Changes of servers, r, carbon zone, and scheduler, for markers on the graphs; none while switched off. With
-    `by`, only the self-calibrator's (Automatic) or only the operator's (Manual), each marked in its own colour."""
+    """Changes of servers, r, carbon zone, and scheduler, and the workers cordoned or uncordoned, for markers on the
+    graphs; none while switched off. With `by`, only the self-calibrator's (Automatic) or only the operator's
+    (Manual), each marked in its own colour."""
     if markers == "off":
         return {"data": []}
 
     def made(run: Path) -> pd.DataFrame:
-        events = twin.events(run)
+        events = twin.decisions(run)
         return events[events["by"] == by] if by else events
 
     return rows(made)
@@ -419,6 +428,82 @@ def control(change: levers.Control):
         configure(levers.SETTINGS[field], value)
         app.state.settings[field] = value
     return get_status()
+
+
+class Decision(BaseModel):
+    """A scale decision on the in-vitro datacenter, made by a decider: automatically (by default), or by the
+    operator (Manual), overriding. One worker fewer (down) or more (up) taking jobs, the one named or the one the
+    rules pick, or every Ready but cordoned worker uncordoned (reset); the decider's name and reason, for the
+    Decisions log; a request id, the same for a retry, so it is never applied twice."""
+
+    action: Literal["down", "up", "reset"]
+    decider: str = Field(pattern=r"^[\w.:@/-]{1,64}$")
+    by: Literal["Automatic", "Manual"] = "Automatic"
+    node: str | None = Field(None, pattern=r"^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$")
+    reason: str | None = Field(None, max_length=300)
+    request_id: str | None = Field(None, max_length=128)
+
+
+class Automation(BaseModel):
+    enabled: bool
+
+
+def vitro(method: str, path: str, body: dict | None = None):
+    """Ask dc-vitro, which applies the decisions on the in-vitro datacenter: its answer; 502 with what failed
+    (kubectl), 503 without the in-vitro datacenter (a replayed workload)."""
+    url = f"{app.state.config.services.dc_vitro.control_url}{path}"
+    data = json.dumps(body).encode() if body is not None else None
+    request = urllib.request.Request(url, data=data, method=method)
+    request.add_header("Content-Type", "application/json")
+    try:
+        # dc-vitro polls the cluster first, then changes and reads again each node, each kubectl call up to 30 s
+        with urllib.request.urlopen(request, timeout=300) as response:
+            return json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        detail = json.loads(error.read() or b"{}").get("detail", str(error))
+        raise HTTPException(status_code=502, detail=detail) from error
+    except OSError as error:
+        raise HTTPException(
+            status_code=503,
+            detail="The in-vitro datacenter is not connected: dc-vitro does not answer "
+            "(with make up mock=true, the workload is replayed)",
+        ) from error
+
+
+@app.get("/api/workers")
+def get_workers():
+    """Each worker of the in-vitro datacenter now: Ready or not, cordoned (not schedulable) or not, and its jobs."""
+    return {"data": vitro("GET", "/workers")}
+
+
+@app.get("/api/scale/observation")
+def get_observation():
+    """What a decider decides from: the workers now and their jobs, the latest cluster state (jobs waiting and
+    running), and the automation's status (paused, held after a manual change, cooling down, dry run)."""
+    return vitro("GET", "/observation")
+
+
+@app.post("/api/scale")
+def scale(decision: Decision):
+    """Apply a scale decision on the in-vitro datacenter: the decisions it made (a reset, one per worker), each
+    recorded with who made it and why. An automated one goes through the rails: refused (`refused`, no `node`)
+    while automation is paused, cooling down after a change, or held after a manual one. `node` None and the
+    `reason` if there was none to change; `executed` and `confirmed` (read again) false in a dry run, which only
+    logs it; a failure is recorded too (502, with kubectl's error)."""
+    return {"data": vitro("POST", "/decisions", decision.model_dump(exclude_none=True))}
+
+
+@app.get("/api/scale/automation")
+def get_automation():
+    """Whether automated decisions apply: enabled, the in-process decider (if any), and until when they are held
+    (after a manual change) or cooling down (after any change)."""
+    return vitro("GET", "/automation")
+
+
+@app.put("/api/scale/automation")
+def set_automation(change: Automation):
+    """Pause or resume automated decisions; manual ones always apply."""
+    return vitro("PUT", "/automation", change.model_dump())
 
 
 if __name__ == "__main__":

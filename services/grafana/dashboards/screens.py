@@ -13,6 +13,7 @@ from form import (
     ZONE,
     brand,
     group,
+    scaler,
 )
 from layout import all_of, auto, custom, dashboard, grid, picked, query, row, when
 from panels import PERIODS, status
@@ -57,6 +58,8 @@ LEVERS = {
         [("Hosts", [HOSTS]), ("Scheduler", [SCHEDULER])],
         link=("Infrastructure →", "/d/opendt-topology?kiosk"),
     ),
+    # the in-vitro datacenter itself: a worker cordoned or uncordoned, one at a time
+    "lever-workers": scaler(),
     "lever-grid": group("Grid", [("CO₂ zone", [ZONE])]),
     "lever-twin": group("Twin", [("Speed", [SPEED]), ("Calibration", [CALIBRATION])]),
     "lever-calibrator": group(

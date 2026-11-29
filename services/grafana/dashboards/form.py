@@ -83,6 +83,12 @@ OPEN = """.opendt-lever { position: absolute; z-index: 1000; display: flex; flex
   border: 1px solid var(--line); border-radius: 2px; font-size: 14px; text-align: center; cursor: pointer; }
 .opendt-lever input { width: 4em; }
 .opendt-lever .on, .opendt-lever .apply { background: #3d71d9; border-color: #3d71d9; color: white; }
+/* the workers, a row each, with the change each takes (scale.js) */
+.opendt-lever .workers { display: flex; flex-direction: column; gap: 4px; }
+.opendt-lever .worker span { flex: 1; }
+.opendt-lever .worker small { margin: 0; }
+.opendt-lever .worker button { flex: 0 0 7em; padding: 2px 6px; }
+.opendt-lever button:disabled { opacity: 0.5; cursor: wait; }
 /* a change sent, until the twin follows it (box.js) */
 .lever i.pending { padding: 0 4px; border-radius: 2px; background: #3d71d9; color: white;
   animation: opendt-pending 1.6s ease-in-out infinite; }
@@ -118,6 +124,24 @@ def group(title, levers, link=None, note="", shown=()):
         f'<div class="lever"><small>{title} <a>✎</a></small>{lines}{more}{note}</div>',
         script("css.js", "warn.js", "box.js", control=f"{BROWSER_API}/api/control", style=OPEN),
         [status(*keys)],
+        f'<div class="lever"><small>{title}</small></div>',
+        BOX,
+    )
+
+
+def scaler(title="Workers"):
+    """The in-vitro datacenter's workers in a box: those taking jobs, of all; the automation that decides them (On,
+    by its decider; Paused; Held after a manual change); and whether a decision runs kubectl (Live) or is only
+    logged (Dry run). A click opens the box larger, to pause or resume the automation, and with the operator's
+    override: each worker now and its own change, one worker fewer (cordon) or more (uncordon), and Reset all, sent
+    to the API once confirmed (from the browser, to the API's port)."""
+    lines = "<p><small>Taking jobs</small><b>{{workers}}</b></p>"
+    lines += "<p><small>Automation</small><b>{{automation}}</b></p>"
+    lines += '<p><small>Mode</small><b data-mode="{{scale_mode}}">{{scale_mode}}</b></p>'
+    return text(
+        f'<div class="lever"><small>{title} <a>✎</a></small>{lines}</div>',
+        script("css.js", "warn.js", "scale.js", api=BROWSER_API, style=OPEN),
+        [status("workers", "automation", "scale_mode")],
         f'<div class="lever"><small>{title}</small></div>',
         BOX,
     )

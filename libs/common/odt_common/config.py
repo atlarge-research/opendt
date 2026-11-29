@@ -110,6 +110,49 @@ class DcVitroConfig(Strict):
         description="How far back dc-vitro starts in the observer's files: 0 = when it starts, "
         "N = N minutes before (their beginning if they are younger), -1 = their beginning",
     )
+    # scale decisions, made automatically by a decider (the operator can override): a worker
+    # cordoned or uncordoned at a time
+    automation: bool = Field(
+        default=True,
+        description="Automated decisions are applied; the control panel can pause and resume them",
+    )
+    decider: str | None = Field(
+        default=None,
+        description="The in-process decider, 'package.module:factory', called every "
+        "decide_seconds with an observation; None = none (an external decision-maker can still "
+        "decide through the API)",
+    )
+    decide_seconds: float = Field(
+        default=30, description="Seconds between two calls of the in-process decider", gt=0
+    )
+    cooldown_seconds: float = Field(
+        default=60,
+        description="After any change, seconds before an automated decision applies",
+        ge=0,
+    )
+    manual_hold_minutes: float = Field(
+        default=10,
+        description="After a manual change, minutes before an automated decision applies",
+        ge=0,
+    )
+    dry_run: bool = Field(
+        default=True,
+        description="Scale decisions are only logged and recorded; "
+        "false runs kubectl cordon/uncordon",
+    )
+    control_url: str = Field(
+        default="http://dc-vitro:8080",
+        description="Where dc-vitro takes scale decisions from the API; it listens on this port",
+    )
+    jobs_namespace: str | None = Field(
+        default=None,
+        description="Namespace of the jobs' pods, counted per worker; "
+        "None = the observer's namespace",
+    )
+    jobs_selector: str = Field(
+        default="",
+        description="Label selector of the jobs' pods, e.g. 'app=image-batch'; empty = all",
+    )
 
     @field_validator("history_minutes")
     @classmethod

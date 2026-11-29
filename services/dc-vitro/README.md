@@ -1,0 +1,77 @@
+# dc-vitro
+
+The in-vitro datacenter's side of OpenDT: it reads what the datacenter's observer writes (jobs, cluster
+state, resource samples, events) and publishes it onto Kafka, and it applies the **scale decisions** on the
+datacenter: a worker cordoned (it takes no new jobs; those it runs finish) or uncordoned.
+
+## Decisions
+
+Decisions are made **automatically, by a decider**. The operator can override them from the control panel's
+Workers box. Every decision goes through the same executor (`dc_vitro/automation.py`), which applies it on the
+cluster (`dc_vitro/scale.py`) and records it, with who made it and why, in `data/<run>/vitro/decisions.jsonl`.
+The Decisions log and the graphs' markers show it: blue for a decider's (Automatic), orange for the operator's
+(Manual).
+
+### Plugging in a decider
+
+**In process.** Name a factory in the configuration:
+
+```yaml
+services:
+  dc-vitro:
+    decider: my_package.policy:make   # make(config) returns the decider
+    decide_seconds: 30
+```
+
+The decider has a `name` and is called with an `Observation` every `decide_seconds`. It returns an `Intent`, or
+None to change nothing:
+
+```python
+from dc_vitro.automation import Intent, Observation
+
+
+class QueuePolicy:
+    name = "queue-policy"
+
+    def __call__(self, observation: Observation) -> Intent | None:
+        waiting = (observation.cluster or {}).get("jobs_waiting") or 0
+        if waiting and any(not w.schedulable and w.ready for w in observation.workers):
+            return Intent("up", self.name, reason=f"{waiting} jobs waiting")
+        return None
+
+
+def make(config):
+    return QueuePolicy()
+```
+
+**From outside.** A decision-making service uses OpenDT's API (http://localhost:3001/docs):
+
+| Request | What it does |
+|---------|--------------|
+| `GET /api/scale/observation` | What to decide from: the workers (Ready, cordoned, jobs), the latest cluster state, the automation's status |
+| `POST /api/scale` | A decision: `{"action": "down"\|"up"\|"reset", "decider": "<name>", "node": "<optional>", "reason": "<why>", "request_id": "<optional>"}`; `by` is `Automatic` unless it says `Manual` |
+| `GET /api/scale/automation` | Whether automated decisions apply now, and if not, until when |
+| `PUT /api/scale/automation` | `{"enabled": false}` pauses automated decisions, `true` resumes them |
+| `GET /api/workers` | The workers now |
+
+Send the same `request_id` again when you retry a decision. dc-vitro then answers with what it already did and
+applies nothing a second time (it remembers the last 256 ids until it restarts).
+
+### Rails
+
+Every decision is checked against these rules:
+
+- **Which worker:** only Ready workers, never the control plane. A decision never cordons the last worker that
+  takes jobs. Without a `node`, down picks an idle worker, else the one with the fewest jobs; up picks an idle
+  cordoned worker, else any cordoned one.
+- **Confirmation:** after a change, the node is read again. The record has `confirmed: true` or `false`; it is
+  `null` when nothing ran (a dry run). A kubectl failure is recorded with its `error`.
+- **Automated decisions only:** they are refused (the answer has `refused` and no `node`, and nothing is
+  recorded) in three cases:
+  - automation is paused;
+  - within `cooldown_seconds` of any change;
+  - within `manual_hold_minutes` of a manual change, so automation does not undo the operator.
+
+  A manual decision always applies.
+- **Dry run:** `dry_run: true` (the default) only logs the kubectl commands. Its changes still count for the
+  cooldown and the hold, so a dry run shows what automation would do.

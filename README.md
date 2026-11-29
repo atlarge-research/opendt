@@ -87,6 +87,7 @@ Run `make help` for the complete list.
 | Service | Description |
 |---------|-------------|
 | [dc-mock](services/dc-mock/README.md) | Replays historical workload and power data |
+| [dc-vitro](services/dc-vitro/README.md) | Reads the in-vitro datacenter, applies its automated scale decisions |
 | [simulator](services/simulator/README.md) | Runs OpenDC simulations |
 | [calibrator](services/calibrator/README.md) | Calibrates topology parameters |
 | [api](services/api/README.md) | REST API for data queries |

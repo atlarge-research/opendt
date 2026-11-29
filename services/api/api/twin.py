@@ -307,6 +307,9 @@ def described(run_dir: Path, key: str, old, new, by: pd.Timestamp, hosts: tuple[
     return f"{name}: {old} → {new}{placement}"
 
 
+EVENT_COLUMNS = ["time", "kind", "text", "by"]
+
+
 def events(run_dir: Path) -> pd.DataFrame:
     """Topology changes, at the end of the last window before them (from there on, the twin runs the new one), what
     they are (`kind`, the setting), as a person reads them, and who made them: r is the calibrator's (automatic),
@@ -325,7 +328,98 @@ def events(run_dir: Path) -> pd.DataFrame:
                         "by": AUTOMATIC if key == "calibration_factor" else MANUAL,
                     }
                 )
-    return pd.DataFrame(rows, columns=["time", "kind", "text", "by"])
+    return pd.DataFrame(rows, columns=EVENT_COLUMNS)
+
+
+def scaled(run_dir: Path) -> pd.DataFrame:
+    """The scale decisions on the in-vitro datacenter (dc-vitro's vitro/decisions.jsonl), at the time they were
+    made, by whom: a decider's (Automatic) or the operator's (Manual). A worker cordoned or uncordoned, why that
+    worker, and why to scale; a dry run's only logged, not executed; a change kubectl failed, with its error, or
+    that did not hold when read again. A decision that changed nothing is none."""
+    path = run_dir / "vitro" / "decisions.jsonl"
+    lines = path.read_text().splitlines() if path.exists() else []
+    rows = [
+        {
+            "time": pd.Timestamp(decision["time"]),
+            "kind": decision["action"],
+            "text": described_scale(decision),
+            "by": decision.get("by") if decision.get("by") in (AUTOMATIC, MANUAL) else MANUAL,
+        }
+        for decision in map(record, lines)
+        if decision and (decision.get("node") or decision.get("error"))
+    ]
+    return pd.DataFrame(rows, columns=EVENT_COLUMNS)
+
+
+def described_scale(decision: dict) -> str:
+    """A scale decision as a person reads it: what, on which worker and why it, why to scale, and who decided,
+    e.g., Workers: cordon cloud1, idle; queue empty for 10 min (queue-policy, dry run, only logged)."""
+    node = f" {decision['node']}" if decision.get("node") else ""
+    text = f"Workers: {decision['action']}{node}, {decision['reason']}"
+    if decision.get("cause"):
+        text += f"; {decision['cause']}"
+    if decision.get("error"):
+        text += f"; failed: {decision['error']}"
+    elif decision.get("confirmed") is False:
+        text += f"; not confirmed, the node is not {decision['action']}ed"
+    notes = [decision["decider"]] if decision.get("decider") else []
+    if decision.get("dry_run") and not decision.get("error"):
+        notes.append("dry run, only logged")
+    return text + (f" ({', '.join(notes)})" if notes else "")
+
+
+def automation(run_dir: Path) -> str:
+    """Whether automated decisions apply, as dc-vitro last saved it (vitro/automation.json): On, with its in-process
+    decider if any; Paused; Held until (after a manual change); Cooling until (after any change); – without the
+    in-vitro datacenter."""
+    path = run_dir / "vitro" / "automation.json"
+    status = record(path.read_text()) if path.exists() else None
+    if not status:
+        return "–"
+    if not status.get("enabled"):
+        return "Paused"
+    for key, name in (("held_until", "Held"), ("cooling_until", "Cooling")):
+        until = status.get(key) and pd.Timestamp(status[key])
+        if until and until > pd.Timestamp.now(
+            tz="UTC"
+        ):  # saved at the change: it may have passed since
+            return f"{name} until {until:%H:%M:%S}"
+    return f"On ({status['decider']})" if status.get("decider") else "On"
+
+
+def record(line: str | bytes) -> dict | None:
+    """A line of a JSONL file as a record; None for one that is not (e.g., still being written), so that one
+    line never breaks the panels that read the file."""
+    try:
+        found = json.loads(line)
+    except ValueError:
+        return None
+    return found if isinstance(found, dict) else None
+
+
+def decisions(run_dir: Path) -> pd.DataFrame:
+    """Every decision, in time: the twin's topology changes and the scale decisions on the datacenter."""
+    found = [table for table in (events(run_dir), scaled(run_dir)) if not table.empty]
+    if not found:
+        return pd.DataFrame(columns=EVENT_COLUMNS)
+    return pd.concat(found, ignore_index=True).sort_values("time", kind="stable")
+
+
+def workers(run_dir: Path) -> str:
+    """The in-vitro datacenter's workers that take jobs, of all, as dc-vitro last observed them, e.g. 3 of 4; – for
+    a replayed workload, or before the first cluster state."""
+    path = run_dir / "vitro" / "observed.jsonl"
+    if not path.exists() or not path.stat().st_size:
+        return "–"
+    with path.open("rb") as file:  # the end only: the file grows with every cluster state
+        file.seek(max(0, path.stat().st_size - 4096))
+        lines = file.read().splitlines()
+    # the last whole record: the last line may still be being written, the first one cut by the seek
+    last = next(filter(None, map(record, reversed(lines))), None)
+    if last is None:
+        return "–"
+    taking, everyone = last.get("workers_taking_jobs"), last.get("workers")
+    return "–" if taking is None or everyone is None else f"{taking} of {everyone}"
 
 
 def accuracy(run_dir: Path, power: pd.DataFrame, minutes: int = 60) -> pd.DataFrame:
