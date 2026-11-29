@@ -19,10 +19,10 @@
             {
                 "kind": "AnnotationQuery",
                 "spec": {
-                    "name": "Decisions",
+                    "name": "Decisions, Automatic",
                     "enable": true,
                     "hide": true,
-                    "iconColor": "rgba(128, 128, 128, 0.6)",
+                    "iconColor": "rgba(51, 142, 193, 0.7)",
                     "query": {
                         "kind": "DataQuery",
                         "group": "yesoreyeram-infinity-datasource",
@@ -35,7 +35,59 @@
                             "source": "url",
                             "parser": "backend",
                             "format": "table",
-                            "url": "http://api:8000/api/events?markers=$markers",
+                            "url": "http://api:8000/api/events?markers=$markers&by=Automatic",
+                            "url_options": {
+                                "method": "GET"
+                            },
+                            "root_selector": "data",
+                            "columns": [
+                                {
+                                    "selector": "time",
+                                    "text": "time",
+                                    "type": "timestamp"
+                                },
+                                {
+                                    "selector": "text",
+                                    "text": "change",
+                                    "type": "string"
+                                },
+                                {
+                                    "selector": "by",
+                                    "text": "by",
+                                    "type": "string"
+                                }
+                            ],
+                            "computed_columns": [
+                                {
+                                    "selector": "change + ' (' + by + ')'",
+                                    "text": "text",
+                                    "type": "string"
+                                }
+                            ]
+                        }
+                    }
+                }
+            },
+            {
+                "kind": "AnnotationQuery",
+                "spec": {
+                    "name": "Decisions, Manual",
+                    "enable": true,
+                    "hide": true,
+                    "iconColor": "rgba(230, 159, 0, 0.7)",
+                    "query": {
+                        "kind": "DataQuery",
+                        "group": "yesoreyeram-infinity-datasource",
+                        "version": "v0",
+                        "datasource": {
+                            "name": "df5tfgbpfeakgc"
+                        },
+                        "spec": {
+                            "type": "json",
+                            "source": "url",
+                            "parser": "backend",
+                            "format": "table",
+                            "url": "http://api:8000/api/events?markers=$markers&by=Manual",
                             "url_options": {
                                 "method": "GET"
                             },

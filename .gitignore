@@ -45,6 +45,19 @@ build/
 ### Mac OS ###
 .DS_Store
 
+### Windows ###
+Thumbs.db
+ehthumbs.db
+desktop.ini
+$RECYCLE.BIN/
+*.lnk
+
+### Jupyter ###
+.ipynb_checkpoints/
+
+### Claude Code (local settings) ###
+.claude/settings.local.json
+
 ### Scala ###
 .bsp/
 

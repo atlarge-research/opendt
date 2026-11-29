@@ -33,9 +33,22 @@ CARBON_TRACES = {
 # the settings whose changes are decisions, as the markers name them
 CHANGES = {
     "servers": "Hosts",
-    "calibration_factor": "r",
+    "calibration_factor": "Power model r",
     "carbon_zone": "CO₂ zone",
     "scheduler": "Scheduler",
+}
+# who makes each decision: r is the self-calibrator's, the rest the operator's, from the control panel
+AUTOMATIC, MANUAL = "Automatic", "Manual"
+# the grid of each CO2 zone, as a reader knows it
+ZONES = {"NL": "Netherlands", "PL": "Poland", "DE": "Germany", "RO": "Romania"}
+# what each of OpenDC's placement schedulers prefers, for a new job
+PLACEMENT = {
+    "Mem": "most free memory first",
+    "CoreMem": "most free memory per core first",
+    "ActiveServers": "busiest hosts first, packing jobs",
+    "ActiveServersInv": "least busy hosts first, spreading jobs",
+    "ProvisionedCores": "by cores already provisioned",
+    "Random": "a random host",
 }
 PERIODS = {"minute": "min", "hour": "h", "day": "D", "week": "W-MON", "month": "MS", "year": "YS"}
 LOCK = threading.Lock()  # the panels of a dashboard ask at once; a new window is computed once
@@ -233,27 +246,86 @@ def jobs(run_dir: Path) -> pd.DataFrame:
     return left.sort_values("time_left_h", ascending=False)
 
 
-def shown(value) -> str:
-    return f"{value:,}" if isinstance(value, int) else str(value)
+@cache
+def host_count(window: Path) -> int:
+    """All the hosts the window ran, of every group."""
+    return sum(host["count"] for host in topology(window)["clusters"][0]["hosts"])
+
+
+def fit(
+    run_dir: Path, old: float, new: float, by: pd.Timestamp
+) -> tuple[float | None, float | None]:
+    """The power error [%] (MAPE) of the old and the new r, from the last sweep of the calibrator that published the
+    new r by the twin's time `by`; None where the calibrator did not record it (e.g., the old r is not on its grid)."""
+    folder = run_dir / "calibrator"
+    path = folder / "agg_results.parquet"
+    if not path.exists():
+        return None, None
+    sweeps = pd.read_parquet(path)
+    published = sweeps[
+        sweeps["topology_changed"]
+        & (sweeps["best_value"].round(2) == round(new, 2))
+        & (sweeps["timestamp"] <= by)
+    ]
+    if published.empty:
+        return None, None
+    sweep = published.iloc[-1]
+    metadata = folder / "opendc" / f"run_{int(sweep['run_number'])}" / "metadata.json"
+    errors = json.loads(metadata.read_text())["mape_values"] if metadata.exists() else {}
+    before = errors.get(f"{old:.2f}")
+    known = before is not None and np.isfinite(before)
+    return (before if known else None), float(sweep["best_mape"])
+
+
+def grid(zone: str | None) -> str:
+    """A CO2 zone by its country, e.g., Romania (RO); another one (an older run's trace) by its name."""
+    return f"{ZONES[zone]} ({zone})" if zone in ZONES else str(zone or "none")
+
+
+def described(run_dir: Path, key: str, old, new, by: pd.Timestamp, hosts: tuple[int, int]) -> str:
+    """A decision as a person reads it: what changed, from what to what, and how much or why."""
+    name = CHANGES[key]
+    if key == "servers":
+        before, after = hosts
+        text = f"{name}: {old} → {new}"
+        return text + (
+            f" ({(after - before) / before:+.0%} hosts)" if before and before != after else ""
+        )
+    if key == "calibration_factor":
+        text = (
+            f"{name}: {old:.1f} → {new:.1f}, the self-calibrator's best fit to the measured power"
+        )
+        error_before, error_after = fit(run_dir, old, new, by)
+        if error_after is None:
+            return text
+        if error_before is None:
+            return text + f" (power error {error_after:.1f}%)"
+        return text + f" (power error {error_before:.1f}% → {error_after:.1f}%)"
+    if key == "carbon_zone":
+        return f"{name}: {grid(old)} → {grid(new)}, the workload runs on another grid"
+    placement = f", {PLACEMENT[new]}" if new in PLACEMENT else ""
+    return f"{name}: {old} → {new}{placement}"
 
 
 def events(run_dir: Path) -> pd.DataFrame:
-    """Topology changes, at the end of the last window before them (from there on, the twin runs the new one), and
-    who made them: r is the calibrator's (automatic), the rest the operator's, from the control panel (manual)."""
+    """Topology changes, at the end of the last window before them (from there on, the twin runs the new one), what
+    they are (`kind`, the setting), as a person reads them, and who made them: r is the calibrator's (automatic),
+    the rest the operator's, from the control panel (manual)."""
     rows = []
     for before, after in pairwise(windows(run_dir)):
         old, new = settings(before), settings(after)
-        for key, name in CHANGES.items():
+        hosts = (host_count(before), host_count(after))
+        for key in CHANGES:
             if old[key] != new[key]:
-                by = "Automatic" if key == "calibration_factor" else "Manual"
                 rows.append(
                     {
                         "time": end_time(before),
-                        "text": f"{name} {shown(old[key])} to {shown(new[key])}",
-                        "by": by,
+                        "kind": key,
+                        "text": described(run_dir, key, old[key], new[key], end_time(after), hosts),
+                        "by": AUTOMATIC if key == "calibration_factor" else MANUAL,
                     }
                 )
-    return pd.DataFrame(rows, columns=["time", "text", "by"])
+    return pd.DataFrame(rows, columns=["time", "kind", "text", "by"])
 
 
 def accuracy(run_dir: Path, power: pd.DataFrame, minutes: int = 60) -> pd.DataFrame:

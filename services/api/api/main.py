@@ -300,9 +300,20 @@ def get_jobs():
 
 
 @app.get("/api/events")
-def get_events(markers: Literal["on", "off"] = "on"):
-    """Changes of servers, r, carbon zone, and scheduler, for markers on the graphs; none while switched off."""
-    return rows(twin.events) if markers == "on" else {"data": []}
+def get_events(
+    markers: Literal["on", "off"] = "on",
+    by: Literal["Automatic", "Manual"] | None = None,
+):
+    """Changes of servers, r, carbon zone, and scheduler, for markers on the graphs; none while switched off. With
+    `by`, only the self-calibrator's (Automatic) or only the operator's (Manual), each marked in its own colour."""
+    if markers == "off":
+        return {"data": []}
+
+    def made(run: Path) -> pd.DataFrame:
+        events = twin.events(run)
+        return events[events["by"] == by] if by else events
+
+    return rows(made)
 
 
 @app.get("/api/arrivals")

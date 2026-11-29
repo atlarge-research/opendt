@@ -13,6 +13,7 @@ from panels import (
     BROWSER_API,
     CLUSTER,
     CO2,
+    DECIDED,
     GREEN,
     GREY,
     ORANGE,
@@ -430,7 +431,21 @@ decisions = table(
         override("Time", unit="time:MM-DD HH:mm", custom__width=95),
         # a long change takes two lines
         override("Change", custom__cellOptions={"type": "auto", "wrapText": True}),
-        override("By", custom__width=80),
+        # in the markers' colour: who made it, at a glance
+        override(
+            "By",
+            custom__width=80,
+            custom__cellOptions={"type": "color-text"},
+            mappings=[
+                {
+                    "type": "value",
+                    "options": {
+                        by: {"color": color, "index": i}
+                        for i, (by, (_, color)) in enumerate(DECIDED.items())
+                    },
+                }
+            ],
+        ),
     ],
     sort="Time",
     header=False,  # time, change, and by whom need no header

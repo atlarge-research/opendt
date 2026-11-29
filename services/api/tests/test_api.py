@@ -200,7 +200,8 @@ def test_markers_time_format(api):
     assert data(main.get_events()) == [
         {
             "time": "2022-10-06T22:05:00.000Z",
-            "text": "Hosts 277 SURF-SARA to 2,770 SURF-SARA",
+            "kind": "servers",
+            "text": "Hosts: 277 SURF-SARA → 2,770 SURF-SARA (+900% hosts)",
             "by": "Manual",
         }
     ]
@@ -208,6 +209,14 @@ def test_markers_time_format(api):
 
 def test_markers_off(api):
     assert data(main.get_events(markers="off")) == []
+
+
+def test_markers_by_maker(api, run_dir):
+    # each maker's markers in its own colour: the self-calibrator's (r) apart from the operator's
+    write_window(run_dir, 3, 15, hosts=2770, active=[30], r=9.0)
+    assert [e["kind"] for e in data(main.get_events(by="Automatic"))] == ["calibration_factor"]
+    assert [e["kind"] for e in data(main.get_events(by="Manual"))] == ["servers"]
+    assert len(data(main.get_events())) == 2
 
 
 def test_components():

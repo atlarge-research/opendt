@@ -47,4 +47,5 @@ info:
     idle.
   decisions: >-
     OpenDT operates autonomously, yet a human can intervene and dictate major decisions; Automatic changes come from
-    the self-calibrator, Manual ones from the operator. The dashed markers on the graphs show the same changes.
+    the self-calibrator (blue), Manual ones from the operator (orange). The dashed markers on the graphs show the
+    same changes, in the same colours.

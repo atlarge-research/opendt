@@ -1,6 +1,6 @@
 """Grafana's v2 dashboard format: elements, layouts, variables, and the decisions markers."""
 
-from panels import API, DS, MARKERS, WEEK, status, target
+from panels import API, DECIDED, DS, WEEK, status, target
 
 
 def data_query(target):
@@ -173,22 +173,28 @@ def custom(name, label, values, multi=False, current=None):
     }
 
 
-# a marker's text, on hover: what changed, and by whom (e.g., Hosts 277 to 2,770 (Manual))
-EVENTS = target(
-    f"{API}/api/events?markers=$markers",
-    [("time", "time", "timestamp"), ("text", "change", "string"), ("by", "by", "string")],
-    [("change + ' (' + by + ')'", "text", "string")],
-)
-ANNOTATION = {
-    "kind": "AnnotationQuery",
-    "spec": {
-        "name": "Decisions",
-        "enable": True,
-        "hide": True,  # switched in the control panel
-        "iconColor": MARKERS,
-        "query": data_query(EVENTS),
-    },
-}
+def marked(by):
+    """The markers of one maker's decisions, in its own colour: Automatic (the self-calibrator) or Manual. A
+    marker's text, on hover: what changed, and by whom (e.g., Hosts: 277 SURF-SARA → 2,770 SURF-SARA (+900% hosts)
+    (Manual))."""
+    query = target(
+        f"{API}/api/events?markers=$markers&by={by}",
+        [("time", "time", "timestamp"), ("text", "change", "string"), ("by", "by", "string")],
+        [("change + ' (' + by + ')'", "text", "string")],
+    )
+    return {
+        "kind": "AnnotationQuery",
+        "spec": {
+            "name": f"Decisions, {by}",
+            "enable": True,
+            "hide": True,  # switched in the control panel
+            "iconColor": DECIDED[by][0],
+            "query": data_query(query),
+        },
+    }
+
+
+ANNOTATIONS = [marked(by) for by in DECIDED]
 
 
 def dashboard(uid, title, panels, layout, variables=(), window="day"):
@@ -206,7 +212,7 @@ def dashboard(uid, title, panels, layout, variables=(), window="day"):
             "liveNow": False,
             "preload": False,
             "links": [],
-            "annotations": [ANNOTATION],
+            "annotations": ANNOTATIONS,
             "elements": {
                 name: element(i, panel) for i, (name, panel) in enumerate(panels.items(), 1)
             },

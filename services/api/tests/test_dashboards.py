@@ -3,7 +3,7 @@
 import json
 import re
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 from api import levers, main, twin
@@ -84,7 +84,10 @@ def test_panels_call_api_routes(dashboard):
 
 @pytest.mark.parametrize("name", OURS)
 def test_graphs_mark_topology_changes(name):
-    assert [urlparse(m["url"]).path for m in markers(load(name))] == ["/api/events"]
+    # one query per maker, each in its own colour
+    urls = [urlparse(m["url"]) for m in markers(load(name))]
+    assert [url.path for url in urls] == ["/api/events", "/api/events"]
+    assert [parse_qs(url.query)["by"] for url in urls] == [["Automatic"], ["Manual"]]
 
 
 @pytest.mark.parametrize(
