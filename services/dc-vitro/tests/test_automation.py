@@ -99,6 +99,18 @@ def test_paused_automation_refuses_and_the_status_is_shared(setup):
     assert executor.waiting().startswith("held")  # the manual change still holds it
 
 
+def test_a_restart_keeps_the_rails(setup):
+    executor, kubectl, clock, folder = setup
+    executor.submit(Intent("up", "operator", MANUAL, node="cloud2"))  # held and cooling down
+    executor.automate(False)
+    again = Executor(executor.config, folder, "queue-policy", kubectl, clock)
+    assert again.status() == executor.status()
+    again.automate(True)
+    assert again.waiting().startswith("held")
+    clock.advance(minutes=11)
+    assert Executor(executor.config, folder, None, kubectl, clock).waiting() is None
+
+
 def test_a_dry_run_counts_for_the_rails(tmp_path):
     executor = Executor(DcVitroConfig(), tmp_path, None, fake(), Clock())
     assert executor.submit(auto())[0]["executed"] is False

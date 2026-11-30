@@ -21,6 +21,7 @@ services:
     # scale decisions are automated: plug in a decider here (package.module:factory), or let an external
     # decision-maker use the API (services/dc-vitro/README.md); dry_run: false applies them for real
     # decider: my_package.policy:make
+    dry_run: false  # cordon and uncordon the workers for real
 
   simulator:
     simulation_frequency_minutes: 5

@@ -103,6 +103,13 @@ def test_events(run_dir):
     assert events["by"].tolist() == ["Manual", "Manual"]  # the operator's, from the control panel
 
 
+def test_observed_workers_are_no_decision(run_dir):
+    # in vitro, the hosts follow the workers dc-vitro observes; the scale decisions are the decisions
+    write_window(run_dir, 3, 15, hosts=2770, active=[30], zone_path=twin.CARBON_TRACES["RO"])
+    (run_dir / "vitro").mkdir()
+    assert twin.events(run_dir)["kind"].tolist() == ["carbon_zone"]
+
+
 def test_new_r_is_automatic(run_dir):
     write_window(run_dir, 3, 15, hosts=2770, active=[30], r=9.0)
     event = twin.events(run_dir).iloc[-1]

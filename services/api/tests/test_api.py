@@ -324,10 +324,9 @@ def test_scale_decisions_are_decisions(api, run_dir):
             ]
         )
     )
-    # in time with the twin's own: the hosts changed at 22:05
+    # the hosts that changed at 22:05 are the observed workers, no decision: not shown
     assert [(e["time"][11:16], e["text"], e["by"]) for e in data(main.get_events(by="Manual"))] == [
         ("22:01", "Workers: cordon cloud1, idle", "Manual"),
-        ("22:05", "Hosts: 277 SURF-SARA → 2,770 SURF-SARA (+900% hosts)", "Manual"),
         ("22:09", "Workers: uncordon cloud1, idle (dry run, only logged)", "Manual"),
     ]
 

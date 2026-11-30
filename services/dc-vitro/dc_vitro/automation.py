@@ -152,7 +152,25 @@ class Executor:
         self.cooling_until: datetime | None = None  # after any change
         self.cluster: dict | None = None
         self.answered: OrderedDict[str, list[dict]] = OrderedDict()
+        self.load()
         self.save()
+
+    def load(self) -> None:
+        """The rails as this run's dc-vitro left them (automation.json), so a restart keeps automation paused,
+        held, or cooling down; none for a new run, or a file that is not whole."""
+        path = self.folder / "automation.json"
+        try:
+            saved = json.loads(path.read_text())
+            enabled = saved["enabled"]
+            held, cooling = (
+                saved.get(key) and datetime.fromisoformat(saved[key])
+                for key in ("held_until", "cooling_until")
+            )
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return
+        if isinstance(enabled, bool):
+            self.enabled = enabled
+        self.held_until, self.cooling_until = held or None, cooling or None
 
     def observed(self, cluster: dict) -> None:
         """The latest cluster state dc-vitro read, for the next observation."""

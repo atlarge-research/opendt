@@ -313,12 +313,14 @@ EVENT_COLUMNS = ["time", "kind", "text", "by"]
 def events(run_dir: Path) -> pd.DataFrame:
     """Topology changes, at the end of the last window before them (from there on, the twin runs the new one), what
     they are (`kind`, the setting), as a person reads them, and who made them: r is the calibrator's (automatic),
-    the rest the operator's, from the control panel (manual)."""
+    the rest the operator's, from the control panel (manual). With an in-vitro datacenter, its hosts are the
+    workers dc-vitro observes: a change of them is no decision (the scale decisions are), so it is none."""
+    keys = [key for key in CHANGES if key != "servers" or not (run_dir / "vitro").is_dir()]
     rows = []
     for before, after in pairwise(windows(run_dir)):
         old, new = settings(before), settings(after)
         hosts = (host_count(before), host_count(after))
-        for key in CHANGES:
+        for key in keys:
             if old[key] != new[key]:
                 rows.append(
                     {
