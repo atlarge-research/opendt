@@ -70,6 +70,7 @@ simulator/
 | Setting | Type | Default | Description |
 |---------|------|---------|-------------|
 | simulation_frequency_minutes | int | 15 | Window size (5 in `config/default.yaml`, 60 in the experiments) |
+| cpu_allocation_ratio | float | none | Share of a host's cores its tasks may take; none: all of them. 0.8 in `config/node9.yaml`: a 2-CPU worker whose system pods request ~0.3 CPU fits one 1-CPU job |
 
 ## Logs
 

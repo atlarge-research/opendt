@@ -168,6 +168,11 @@ class SimulatorConfig(Strict):
     simulation_frequency_minutes: int = Field(
         default=15, description="Simulation frequency in minutes (simulated time)", gt=0
     )
+    cpu_allocation_ratio: float | None = Field(
+        default=None,
+        description="Share of a host's cores its tasks may take; none: all of them (OpenDC's 1)",
+        gt=0,
+    )
 
 
 class CalibratorConfig(Strict):

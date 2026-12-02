@@ -13,6 +13,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from odt_common.odc_runner import scheduler_of
 
 from api.hosts import summary
 
@@ -110,8 +111,7 @@ def setup(topology: dict) -> dict:
 def settings(window: Path) -> dict:
     """The setup and the scheduler the window ran with."""
     experiment = json.loads((window / "input" / "experiment.json").read_text())
-    policies = experiment.get("allocationPolicies", [])  # none: OpenDC's default, Mem
-    return setup(topology(window)) | {"scheduler": policies[0]["policyName"] if policies else "Mem"}
+    return setup(topology(window)) | {"scheduler": scheduler_of(experiment)}
 
 
 def zone(path: str) -> str:

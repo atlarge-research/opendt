@@ -43,6 +43,7 @@ class SimulationService:
         run_output_dir: str,
         run_id: str,
         consumer_group: str = "simulators",
+        cpu_allocation_ratio: float | None = None,
     ):
         """Initialize the simulation service."""
         self.consumer_group = consumer_group
@@ -81,7 +82,7 @@ class SimulationService:
 
         self.task_accumulator = TaskAccumulator()
 
-        self.opendc_runner = OpenDCRunner()
+        self.opendc_runner = OpenDCRunner(cpu_allocation_ratio=cpu_allocation_ratio)
 
         # Topology state
         self.real_topology: Topology | None = None
@@ -235,6 +236,7 @@ def main():
     system_topic = config.kafka.topics["system"].name
 
     simulation_frequency_minutes = config.services.simulator.simulation_frequency_minutes
+    cpu_allocation_ratio = config.services.simulator.cpu_allocation_ratio
     run_output_dir = Path(os.getenv("DATA_DIR", "/app/data"))
 
     logger.info(f"Kafka bootstrap servers: {get_kafka_bootstrap_servers()}")
@@ -242,6 +244,7 @@ def main():
     logger.info(f"Topology topic: {topology_topic}")
     logger.info(f"Simulated topology topic: {sim_topology_topic}")
     logger.info(f"Simulation frequency: {simulation_frequency_minutes} minutes")
+    logger.info(f"CPU allocation ratio: {cpu_allocation_ratio or 'OpenDC default (1)'}")
     logger.info(f"Data directory: {run_output_dir}")
 
     run_id = os.getenv("RUN_ID")
@@ -263,6 +266,7 @@ def main():
         run_output_dir=str(run_output_dir),
         run_id=run_id,
         consumer_group=consumer_group,
+        cpu_allocation_ratio=cpu_allocation_ratio,
     )
     service.run()
 
