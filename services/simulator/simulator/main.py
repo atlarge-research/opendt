@@ -11,7 +11,7 @@ from typing import Any
 from kafka import TopicPartition
 from odt_common import ResultCache, TaskAccumulator, load_config_from_env
 from odt_common.config import SCHEDULER, DynamicConfigEvent
-from odt_common.models import Task, Topology, TopologySnapshot
+from odt_common.models import Fragment, Task, Topology, TopologySnapshot
 from odt_common.odc_runner import OpenDCRunner
 from odt_common.utils import get_kafka_bootstrap_servers, get_kafka_consumer
 
@@ -21,6 +21,14 @@ logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
 )
 logger = logging.getLogger(__name__)
+
+
+def profiled(task: Task, cores: float) -> Task:
+    """The task with a fixed CPU profile in place of the fragments it came with: `cores` cores for as
+    long as it runs, in the fragments' unit (the share of the task's CPUs, as MHz)."""
+    usage = cores / task.cpu_count * task.cpu_capacity
+    whole = Fragment(id=task.id, duration=task.duration, cpu_count=task.cpu_count, cpu_usage=usage)
+    return task.model_copy(update={"fragments": [whole]})
 
 
 class SimulationService:
@@ -44,8 +52,10 @@ class SimulationService:
         run_id: str,
         consumer_group: str = "simulators",
         cpu_allocation_ratio: float | None = None,
+        cpu_profiles: dict[str, float] | None = None,
     ):
         """Initialize the simulation service."""
+        self.cpu_profiles = cpu_profiles or {}
         self.consumer_group = consumer_group
         self.workload_topic = workload_topic
         self.topology_topic = topology_topic
@@ -161,6 +171,11 @@ class SimulationService:
         message_type = message_data.get("message_type")
         if message_type == "task":
             task = Task(**message_data["task"])
+            # only the simulation takes the profile: the workload on Kafka keeps what was measured
+            name = (message_data.get("source") or {}).get("job_name") or ""
+            kind = next((kind for kind in self.cpu_profiles if name.startswith(f"{kind}-")), None)
+            if kind and task.cpu_count:
+                task = profiled(task, self.cpu_profiles[kind])
             logger.debug(f"Received task {task.id} at {task.submission_time}")
             self.task_accumulator.add_task(task)
         elif message_type == "heartbeat":
@@ -237,6 +252,7 @@ def main():
 
     simulation_frequency_minutes = config.services.simulator.simulation_frequency_minutes
     cpu_allocation_ratio = config.services.simulator.cpu_allocation_ratio
+    cpu_profiles = config.services.simulator.cpu_profiles
     run_output_dir = Path(os.getenv("DATA_DIR", "/app/data"))
 
     logger.info(f"Kafka bootstrap servers: {get_kafka_bootstrap_servers()}")
@@ -245,6 +261,7 @@ def main():
     logger.info(f"Simulated topology topic: {sim_topology_topic}")
     logger.info(f"Simulation frequency: {simulation_frequency_minutes} minutes")
     logger.info(f"CPU allocation ratio: {cpu_allocation_ratio or 'OpenDC default (1)'}")
+    logger.info(f"CPU profiles [cores]: {cpu_profiles or 'none (the measured CPU of every job)'}")
     logger.info(f"Data directory: {run_output_dir}")
 
     run_id = os.getenv("RUN_ID")
@@ -267,6 +284,7 @@ def main():
         run_id=run_id,
         consumer_group=consumer_group,
         cpu_allocation_ratio=cpu_allocation_ratio,
+        cpu_profiles=cpu_profiles,
     )
     service.run()
 

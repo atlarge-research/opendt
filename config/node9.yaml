@@ -28,3 +28,8 @@ services:
     # a worker has 2 CPUs, but its system pods already request ~0.3 of them, so only one 1-CPU job fits:
     # a host of the twin takes jobs up to 1.6 of its 2 cores
     cpu_allocation_ratio: 0.8
+    # an image-batch job (its Kubernetes Job is named image-batch-...) is simulated at 0.9822 cores for as
+    # long as it runs: measured on the containers' own CPU counters (40 jobs) and checked on 120 others,
+    # where the observer's CPU samples that come with a job show under half of it; a fixed value for now
+    cpu_profiles:
+      image-batch: 0.9822

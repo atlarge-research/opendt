@@ -7,7 +7,14 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PositiveFloat,
+    field_validator,
+    model_validator,
+)
 
 
 class Strict(BaseModel):
@@ -172,6 +179,12 @@ class SimulatorConfig(Strict):
         default=None,
         description="Share of a host's cores its tasks may take; none: all of them (OpenDC's 1)",
         gt=0,
+    )
+    cpu_profiles: dict[str, PositiveFloat] = Field(
+        default_factory=dict,
+        description="Cores a job uses for as long as it runs, by the kind of job (how its name "
+        "starts, e.g. image-batch), simulated in place of the CPU samples it came with; a job of "
+        "no listed kind keeps its samples",
     )
 
 
