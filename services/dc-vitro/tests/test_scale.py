@@ -200,6 +200,11 @@ def test_target(direction, name, picked, reason):
 def test_target_never_the_last_one_taking_jobs():
     found = [w("a", 2), w("b", 0, schedulable=False)]
     assert scale.target(found, "down", "a") == (None, "at least one worker keeps taking jobs")
+    # nor any other worker while at most one takes jobs: one that is not Ready would be back cordoned
+    found = [w("a", 2), w("b", 0, ready=False)]
+    assert scale.target(found, "down", "b") == (None, "at least one worker keeps taking jobs")
+    none = [w("a", 0, ready=False), w("b", 0, ready=False)]
+    assert scale.target(none, "down", "a") == (None, "at least one worker keeps taking jobs")
 
 
 def test_reset_uncordons_every_ready_cordoned_worker_one_decision_each():

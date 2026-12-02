@@ -186,6 +186,11 @@ class SimulatorConfig(Strict):
         "starts, e.g. image-batch), simulated in place of the CPU samples it came with; a job of "
         "no listed kind keeps its samples",
     )
+    decide_seconds: PositiveFloat | None = Field(
+        default=None,
+        description="Seconds between two evaluations of the simulation-based decision maker, which "
+        "recommends a scale decision for the in-vitro datacenter from its cluster state; none: off",
+    )
 
 
 class CalibratorConfig(Strict):

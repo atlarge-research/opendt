@@ -6,6 +6,7 @@ import sys
 import types
 import urllib.error
 import urllib.request
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -121,6 +122,31 @@ def test_nothing_to_change_starts_no_cooldown(setup):
     executor, _, _, folder = setup
     executor.submit(auto("down", node="cloud2"))  # cordoned already
     assert executor.waiting() is None and recorded(folder) == []
+
+
+@pytest.mark.parametrize("left", ["cordoned", "not ready"])
+def test_a_down_is_refused_once_one_worker_is_left_taking_jobs(setup, left):
+    """The last worker that takes jobs is never cordoned: a down decided while two took jobs is refused if only
+    one does when it is applied, a decider's or the operator's, also one that names a worker."""
+    executor, kubectl, _, folder = setup
+    seen = executor.observe()  # what the down is decided from: cloud0 and cloud1 take jobs
+    assert [w.name for w in seen.workers if w.ready and w.schedulable] == ["cloud0", "cloud1"]
+    # by the time it is applied cloud1 does not: cordoned by someone else, or not Ready any more
+    if left == "cordoned":
+        kubectl.nodes["cloud1"]["spec"] = {"unschedulable": True}
+    else:
+        kubectl.nodes["cloud1"]["status"]["conditions"][0]["status"] = "False"
+    operator = Intent("down", "operator", MANUAL)
+    intents = [auto(), auto(node="cloud0"), operator, replace(operator, node="cloud0")]
+    intents += [auto(node="cloud1"), replace(operator, node="cloud1")]
+    decisions = [executor.submit(intent)[0] for intent in intents]
+    assert [(d["node"], d["executed"]) for d in decisions] == [(None, False)] * 6
+    last = "at least one worker keeps taking jobs"
+    named = "cloud1 is cordoned already" if left == "cordoned" else last
+    assert [d["reason"] for d in decisions] == [last] * 4 + [named] * 2
+    assert kubectl.changes() == []  # no cordon was sent
+    # nothing changed: no record, no cooldown, no hold
+    assert recorded(folder) == [] and executor.waiting() is None
 
 
 class Policy:

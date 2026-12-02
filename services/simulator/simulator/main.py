@@ -15,6 +15,7 @@ from odt_common.models import Fragment, Task, Topology, TopologySnapshot
 from odt_common.odc_runner import OpenDCRunner
 from odt_common.utils import get_kafka_bootstrap_servers, get_kafka_consumer
 
+from simulator.decision import DecisionMaker
 from simulator.result_processor import SimulationResultProcessor
 
 logging.basicConfig(
@@ -39,6 +40,8 @@ class SimulationService:
     2. Accumulates tasks chronologically
     3. Triggers simulations at specified frequency (simulated time)
     4. Caches results based on topology hash + task count
+    5. With `decide_seconds`, follows dc.status too (the in-vitro datacenter's cluster states), for the
+       decision maker (decision.py)
     """
 
     def __init__(
@@ -53,9 +56,12 @@ class SimulationService:
         consumer_group: str = "simulators",
         cpu_allocation_ratio: float | None = None,
         cpu_profiles: dict[str, float] | None = None,
+        status_topic: str | None = None,
+        decide_seconds: float | None = None,
     ):
         """Initialize the simulation service."""
         self.cpu_profiles = cpu_profiles or {}
+        self.status_topic = status_topic
         self.consumer_group = consumer_group
         self.workload_topic = workload_topic
         self.topology_topic = topology_topic
@@ -72,7 +78,8 @@ class SimulationService:
         self.result_processor = SimulationResultProcessor(self.output_base_dir)
         logger.info("Initialized result processor")
 
-        self.consumer = get_kafka_consumer(topics=[workload_topic], group_id=consumer_group)
+        topics = [workload_topic] + ([status_topic] if decide_seconds and status_topic else [])
+        self.consumer = get_kafka_consumer(topics=topics, group_id=consumer_group)
         # the topology and the changes from the control panel (the simulated topology, the
         # scheduler) apart, all of them from the start, read before each window: behind the workload
         # of a fast replay, which runs far ahead of the simulator, a change waited minutes; and a
@@ -93,6 +100,14 @@ class SimulationService:
         self.task_accumulator = TaskAccumulator()
 
         self.opendc_runner = OpenDCRunner(cpu_allocation_ratio=cpu_allocation_ratio)
+        # the decision maker, when it is on: OpenDC on scenarios of the cluster states (decision.py)
+        self.decision = (
+            DecisionMaker(
+                self.opendc_runner, self.output_base_dir, decide_seconds, self.cpu_profiles
+            )
+            if len(topics) > 1
+            else None
+        )
 
         # Topology state
         self.real_topology: Topology | None = None
@@ -176,6 +191,8 @@ class SimulationService:
             kind = next((kind for kind in self.cpu_profiles if name.startswith(f"{kind}-")), None)
             if kind and task.cpu_count:
                 task = profiled(task, self.cpu_profiles[kind])
+            if self.decision and name:  # a job that is done: its run time, for the decision maker
+                self.decision.completed(name, task.submission_time, task.duration / 1000)
             logger.debug(f"Received task {task.id} at {task.submission_time}")
             self.task_accumulator.add_task(task)
         elif message_type == "heartbeat":
@@ -187,6 +204,16 @@ class SimulationService:
                 self._run_simulation()
         else:
             logger.warning(f"Unknown message_type: {message_type}")
+
+    def _process_status_message(self, message_data: dict[str, Any]) -> None:
+        """A cluster state of the in-vitro datacenter, for the decision maker. It takes the shape of a
+        worker from the twin's topology, which a new run otherwise reads only before its first window:
+        until there is one, the changes are read here."""
+        if self.simulated_topology is None:
+            for records in self.changes.poll(timeout_ms=100).values():
+                for message in records:
+                    self.process_message(message)
+        self.decision.observe(message_data, self.simulated_topology, self.scheduler)
 
     def _process_topology_message(self, message_data: dict[str, Any]) -> None:
         """The real topology; the simulated one starts as a copy of it."""
@@ -215,6 +242,8 @@ class SimulationService:
         try:
             if topic == self.workload_topic:
                 self._process_workload_message(value)
+            elif topic == self.status_topic:
+                self._process_status_message(value)
             elif topic == self.topology_topic:
                 self._process_topology_message(value)
             elif topic == self.sim_topology_topic:
@@ -253,6 +282,7 @@ def main():
     simulation_frequency_minutes = config.services.simulator.simulation_frequency_minutes
     cpu_allocation_ratio = config.services.simulator.cpu_allocation_ratio
     cpu_profiles = config.services.simulator.cpu_profiles
+    decide_seconds = config.services.simulator.decide_seconds
     run_output_dir = Path(os.getenv("DATA_DIR", "/app/data"))
 
     logger.info(f"Kafka bootstrap servers: {get_kafka_bootstrap_servers()}")
@@ -262,6 +292,9 @@ def main():
     logger.info(f"Simulation frequency: {simulation_frequency_minutes} minutes")
     logger.info(f"CPU allocation ratio: {cpu_allocation_ratio or 'OpenDC default (1)'}")
     logger.info(f"CPU profiles [cores]: {cpu_profiles or 'none (the measured CPU of every job)'}")
+    logger.info(
+        f"Decision maker: {f'every {decide_seconds:g} s, recommends only' if decide_seconds else 'off'}"
+    )
     logger.info(f"Data directory: {run_output_dir}")
 
     run_id = os.getenv("RUN_ID")
@@ -285,6 +318,8 @@ def main():
         consumer_group=consumer_group,
         cpu_allocation_ratio=cpu_allocation_ratio,
         cpu_profiles=cpu_profiles,
+        status_topic=config.kafka.topics["status"].name,
+        decide_seconds=decide_seconds,
     )
     service.run()
 

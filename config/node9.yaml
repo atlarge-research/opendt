@@ -33,3 +33,7 @@ services:
     # where the observer's CPU samples that come with a job show under half of it; a fixed value for now
     cpu_profiles:
       image-batch: 0.9822
+    # the simulation-based decision maker: every 30 s, from the latest cluster state, OpenDC runs the scenarios
+    # (same workers, one more, one fewer) and the fewest workers that meet the goal are recommended; it only
+    # records its recommendation (data/<run>/simulator/recommendations.jsonl), nothing is cordoned or uncordoned
+    decide_seconds: 30

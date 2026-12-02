@@ -61,9 +61,12 @@ applies nothing a second time (it remembers the last 256 ids until it restarts).
 
 Every decision is checked against these rules:
 
-- **Which worker:** only Ready workers, never the control plane. A decision never cordons the last worker that
-  takes jobs. Without a `node`, down picks an idle worker, else the one with the fewest jobs; up picks an idle
-  cordoned worker, else any cordoned one.
+- **Which worker:** only Ready workers, never the control plane. Without a `node`, down picks an idle worker,
+  else the one with the fewest jobs; up picks an idle cordoned worker, else any cordoned one.
+- **The last worker:** the last worker that takes jobs is never cordoned. Right before a change, dc-vitro reads
+  the cluster again; if at most one worker is Ready and not cordoned then, a down is refused (the answer has no
+  `node`, and the `reason`), whatever the decider saw when it decided. This holds for automated and manual
+  decisions alike, with or without a `node`.
 - **Confirmation:** after a change, the node is read again. The record has `confirmed: true` or `false`; it is
   `null` when nothing ran (a dry run). A kubectl failure is recorded with its `error`.
 - **Automated decisions only:** they are refused (the answer has `refused` and no `node`, and nothing is

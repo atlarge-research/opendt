@@ -3,7 +3,9 @@ no new jobs (those it runs finish), up uncordons one, reset uncordons every Read
 automation.py's: a decider (automatically), or the operator (overriding). Each decision first polls the cluster as
 it is now (kubectl: its nodes, and the jobs' pods on each), then, unless the decider named a worker, picks:
 
-- down: an idle worker that takes jobs; none idle, the one with the fewest jobs; never the last one taking jobs.
+- down: an idle worker that takes jobs; none idle, the one with the fewest jobs. None while at most one worker
+  takes jobs (Ready, not cordoned) in that poll, whoever decided and whichever worker it named: the last worker
+  that takes jobs is never cordoned.
 - up: an idle cordoned worker (its old jobs done); none idle, any cordoned one.
 
 Only workers that are Ready count, never the control plane; a named worker is checked by the same rules. After a
@@ -112,8 +114,8 @@ Now = Callable[[], datetime]
 
 def target(found: list[Worker], direction: str, name: str) -> tuple[Worker | None, str]:
     """The worker a decider named, to cordon (down) or uncordon (up), and why; None, and why not, if it is
-    no worker (unknown, or the control plane), is already so, or is the last one taking jobs. A worker that is not
-    Ready can be named: cordoned, it takes no jobs once it is back."""
+    no worker (unknown, or the control plane), is already so, or (down) at most one worker takes jobs, as for a
+    pick. A worker that is not Ready can be named while more do: cordoned, it takes no jobs once it is back."""
     worker = next((w for w in found if w.name == name), None)
     if worker is None:
         return None, f"{name} is no worker"
@@ -122,7 +124,7 @@ def target(found: list[Worker], direction: str, name: str) -> tuple[Worker | Non
     if direction == "up" and worker.schedulable:
         return None, f"{name} is not cordoned"
     taking = [w for w in found if w.ready and w.schedulable]
-    if direction == "down" and taking == [worker]:
+    if direction == "down" and len(taking) <= 1:
         return None, "at least one worker keeps taking jobs"
     if not worker.jobs:
         return worker, "named, idle"
