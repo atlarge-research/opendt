@@ -37,3 +37,7 @@ services:
     # (same workers, one more, one fewer) and the fewest workers that meet the goal are recommended; it only
     # records its recommendation (data/<run>/simulator/recommendations.jsonl), nothing is cordoned or uncordoned
     decide_seconds: 30
+    # with the scale API named here, the up or down it recommends is sent there as an automated decision of the
+    # decider "simulator", and dc-vitro applies it or refuses it by its rules (paused, cooling down after a change,
+    # held after a manual one, the last worker); without it, the decision maker only recommends
+    # decide_url: http://api:8000/api/scale

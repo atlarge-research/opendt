@@ -191,6 +191,12 @@ class SimulatorConfig(Strict):
         description="Seconds between two evaluations of the simulation-based decision maker, which "
         "recommends a scale decision for the in-vitro datacenter from its cluster state; none: off",
     )
+    decide_url: str | None = Field(
+        default=None,
+        description="The scale API (e.g. http://api:8000/api/scale) that the decision maker's up "
+        "and down recommendations are sent to, as automated decisions of the decider 'simulator' "
+        "that the in-vitro datacenter applies or refuses by its rules; none: it only recommends",
+    )
 
 
 class CalibratorConfig(Strict):

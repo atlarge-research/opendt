@@ -1,7 +1,10 @@
 """The simulation-based decision maker: the estimates its scenarios get (run times, arrivals), which scenarios
 a cluster state has, what OpenDC makes of them, and which one is recommended."""
 
+import http.server
 import json
+import logging
+import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -419,5 +422,75 @@ def test_the_simulator_feeds_the_decision_maker(tmp_path):
     s._process_workload_message({"message_type": "task", "task": {**task, "id": 3}})
 
 
+@pytest.fixture
+def scale_api():
+    """A scale API on this machine: its address, the decisions it was sent, and what it answers in turn
+    (the decisions made, or the HTTP status it fails with)."""
+    got, answers = [], []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            got.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            answer = answers.pop(0)
+            failed = isinstance(answer, int)
+            body = json.dumps({"detail": "kubectl failed"} if failed else {"data": answer}).encode()
+            self.send_response(answer if failed else 200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}/api/scale", got, answers
+    server.shutdown()
+
+
+def test_the_simulator_sends_an_up_or_a_down_to_the_scale_api(tmp_path, scale_api, caplog):
+    """With `decide_url`, a recommended up or down goes to the scale API as an automated decision of the
+    simulator, which the in-vitro datacenter may refuse; a same is not sent, and an API that fails or is
+    not there does not stop the simulator."""
+    caplog.set_level(logging.INFO)
+    url, got, answers = scale_api
+    s = service(tmp_path)
+    s.status_topic, s.simulated_topology, s.decide_url = "dc.status", topology("cloud0"), url
+    s.decision = maker(tmp_path, opendc=False)
+
+    def observe(taking, spare=()):
+        s.decision.decided, s.decision.keeping_up = None, waited(len(taking))
+        s._process_status_message(state(taking, spare))
+
+    # only one more worker meets the goal: an up
+    s.decision.turnarounds = lambda action, *_: [1.0] if action == "up" else [500.0]
+    answers.append([{"action": "uncordon", "node": "cloud1", "refused": None}])
+    observe(["cloud0"], ["cloud1"])
+    reason = (
+        "up has the fewest workers that meet the goal of 95% of the jobs within 120 s: "
+        "same (1 worker) 0%, up (2 workers) 100%"
+    )
+    sent = {"action": "up", "decider": "simulator", "reason": reason}
+    assert got == [sent | {"request_id": f"simulator-{NOW.isoformat()}"}]
+    assert "Applied up: uncordon cloud1" in caplog.text
+    # every scenario meets it: a same, which is no decision to send
+    s.decision.turnarounds = lambda *_: [1.0]
+    observe(["cloud0"], ["cloud1"])
+    assert len(got) == 1
+    # a down, which the in-vitro datacenter refuses for now
+    answers.append([{"action": None, "node": None, "refused": "cooling down for 42 s"}])
+    observe(["cloud0", "cloud1"])
+    assert (
+        got[1]["action"] == "down"
+        and "The down was not applied: cooling down for 42 s" in caplog.text
+    )
+    # an API that fails, and one that is not there
+    answers.append(502)
+    observe(["cloud0", "cloud1"])
+    s.decide_url = "http://127.0.0.1:1/api/scale"
+    observe(["cloud0", "cloud1"])
+    assert len(got) == 3 and caplog.text.count("The down was not applied") == 3
+
+
 def test_off_without_the_setting():
-    assert SimulatorConfig().decide_seconds is None
+    assert SimulatorConfig().decide_seconds is None and SimulatorConfig().decide_url is None

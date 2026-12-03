@@ -4,6 +4,7 @@ import copy
 import json
 import logging
 import os
+import urllib.request
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -41,7 +42,7 @@ class SimulationService:
     3. Triggers simulations at specified frequency (simulated time)
     4. Caches results based on topology hash + task count
     5. With `decide_seconds`, follows dc.status too (the in-vitro datacenter's cluster states), for the
-       decision maker (decision.py)
+       decision maker (decision.py); with `decide_url`, sends the up or down it recommends to the scale API
     """
 
     def __init__(
@@ -58,10 +59,12 @@ class SimulationService:
         cpu_profiles: dict[str, float] | None = None,
         status_topic: str | None = None,
         decide_seconds: float | None = None,
+        decide_url: str | None = None,
     ):
         """Initialize the simulation service."""
         self.cpu_profiles = cpu_profiles or {}
         self.status_topic = status_topic
+        self.decide_url = decide_url
         self.consumer_group = consumer_group
         self.workload_topic = workload_topic
         self.topology_topic = topology_topic
@@ -213,7 +216,33 @@ class SimulationService:
             for records in self.changes.poll(timeout_ms=100).values():
                 for message in records:
                     self.process_message(message)
-        self.decision.observe(message_data, self.simulated_topology, self.scheduler)
+        record = self.decision.observe(message_data, self.simulated_topology, self.scheduler)
+        if record and self.decide_url and record["recommended"] in ("up", "down"):
+            self._apply(record)
+
+    def _apply(self, record: dict[str, Any]) -> None:
+        """Send the up or down an evaluation recommends to the scale API, as an automated decision of the
+        decider "simulator": the in-vitro datacenter picks the worker, and applies it or refuses it by
+        its rules (paused, cooling down, held after a manual change, the last worker). A same or a none
+        is no decision. An API that fails or is not there is logged: the simulator goes on."""
+        action = record["recommended"]
+        body = {"action": action, "decider": "simulator", "reason": record["reason"][:300]}
+        body["request_id"] = f"simulator-{record['time']}"  # a retry would not be applied twice
+        request = urllib.request.Request(self.decide_url, json.dumps(body).encode(), method="POST")
+        request.add_header("Content-Type", "application/json")
+        try:
+            # the in-vitro datacenter reads the cluster, changes the worker and reads it again
+            with urllib.request.urlopen(request, timeout=120) as response:
+                made = json.loads(response.read())["data"]
+        except (OSError, ValueError, KeyError) as error:
+            logger.warning(f"The {action} was not applied: {error}")
+            return
+        for decision in made:
+            if decision.get("node"):
+                logger.info(f"Applied {action}: {decision.get('action')} {decision['node']}")
+            else:
+                why = decision.get("refused") or decision.get("reason")
+                logger.info(f"The {action} was not applied: {why}")
 
     def _process_topology_message(self, message_data: dict[str, Any]) -> None:
         """The real topology; the simulated one starts as a copy of it."""
@@ -283,6 +312,7 @@ def main():
     cpu_allocation_ratio = config.services.simulator.cpu_allocation_ratio
     cpu_profiles = config.services.simulator.cpu_profiles
     decide_seconds = config.services.simulator.decide_seconds
+    decide_url = config.services.simulator.decide_url
     run_output_dir = Path(os.getenv("DATA_DIR", "/app/data"))
 
     logger.info(f"Kafka bootstrap servers: {get_kafka_bootstrap_servers()}")
@@ -292,8 +322,9 @@ def main():
     logger.info(f"Simulation frequency: {simulation_frequency_minutes} minutes")
     logger.info(f"CPU allocation ratio: {cpu_allocation_ratio or 'OpenDC default (1)'}")
     logger.info(f"CPU profiles [cores]: {cpu_profiles or 'none (the measured CPU of every job)'}")
+    applies = f"its up and down go to {decide_url}" if decide_url else "recommends only"
     logger.info(
-        f"Decision maker: {f'every {decide_seconds:g} s, recommends only' if decide_seconds else 'off'}"
+        f"Decision maker: {f'every {decide_seconds:g} s, {applies}' if decide_seconds else 'off'}"
     )
     logger.info(f"Data directory: {run_output_dir}")
 
@@ -320,6 +351,7 @@ def main():
         cpu_profiles=cpu_profiles,
         status_topic=config.kafka.topics["status"].name,
         decide_seconds=decide_seconds,
+        decide_url=decide_url,
     )
     service.run()
 

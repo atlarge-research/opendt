@@ -99,7 +99,11 @@ worker included.
   runs are in `data/<run>/simulator/decision/`. When no scenario meets the goal, the record says so and recommends
   none.
 
-It only recommends: nothing is cordoned or uncordoned.
+Without `decide_url` it only recommends: nothing is cordoned or uncordoned. With it, the simulator sends each up
+or down it recommends to the scale API (`POST /api/scale`) as an automated decision of the decider `simulator`, with
+the recommendation's reason. The in-vitro datacenter picks the worker and applies the decision, or refuses it by its
+rules (automation paused, cooling down after a change, held after a manual one, the last worker); what came of it is
+in the simulator's log, and an applied decision in the Decisions log. A same or a none is not sent.
 
 ## Configuration
 
@@ -109,6 +113,7 @@ It only recommends: nothing is cordoned or uncordoned.
 | cpu_allocation_ratio | float | none | Share of a host's cores its tasks may take; none: all of them. 0.8 in `config/node9.yaml`: a 2-CPU worker whose system pods request ~0.3 CPU fits one 1-CPU job |
 | cpu_profiles | map | none | Cores a job uses for as long as it runs, by the kind of job (how its name starts), simulated in place of the CPU samples it came with; the workload on Kafka keeps the samples. `image-batch: 0.9822` in `config/node9.yaml`: a 1-CPU job at 2400 MHz gets one fragment of 2357.28 MHz |
 | decide_seconds | float | none | Seconds between two evaluations of the decision maker; none: off. 30 in `config/node9.yaml` |
+| decide_url | string | none | The scale API the decision maker's up and down are sent to, e.g. `http://api:8000/api/scale`; none: it only recommends |
 
 ## Logs
 

@@ -45,7 +45,7 @@ def service(tmp_path):
     s.simulation_frequency = timedelta(minutes=5)
     s.run_number = 0
     s.scheduler = None
-    s.cpu_profiles, s.decision = {}, None
+    s.cpu_profiles, s.decision, s.decide_url = {}, None, None
     s.simulated_topology = Topology.model_construct(clusters=[])
     s.output_base_dir = tmp_path
     s.result_processor = SimulationResultProcessor(tmp_path)
