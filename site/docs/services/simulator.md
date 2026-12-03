@@ -78,9 +78,22 @@ worker included.
   submitted in the last 2 minutes, evenly spaced.
 - **A job's run time:** the median of the last 20 completed jobs of its kind; for a running job, of those that ran
   at least as long as it has so far, less that time.
+- **Between two jobs:** a worker starts its next job 3 s after a job's end, the time measured on node9 from one
+  container's end to the next one's start with a job waiting. A job holds its worker that much longer than it
+  runs; its own time, from its submission to its result, is no longer for it.
 - **Which scenarios:** up only below 6 workers and with a ready, cordoned worker to open; down only while more than
   one worker takes jobs and one of them has no job. With one worker taking jobs, or none, there is no down scenario:
   the last worker that takes jobs is never closed.
+- **Down only at a load the workers left keep up with:** a worker that has no job for a moment is not closed for
+  that alone. The jobs submitted in the last 2 minutes give the arrival rate; the workers left finish
+  workers left / (run time + time between two jobs) jobs a second, and there is a down scenario only if that is at
+  least the arrival rate. The record has the workers the arriving jobs keep busy (`workers_needed`).
+- **Down only after a wait:** the workers left have kept up with the arriving jobs at every evaluation for at
+  least 2 minutes (`kept_up_s` in the record). The wait starts again when they do not keep up, when the load
+  rises (more jobs arrived in the last 2 minutes than by the evaluation before), when the number of workers
+  taking jobs changes (after a down from 4 to 3, the one from 3 to 2 waits its own 2 minutes), and without data:
+  an evaluation was missed (none for more than two intervals), or a kind of job has no run time yet. Only a down
+  waits: an up is recommended by the first evaluation that asks for it.
 - **What it writes:** each evaluation, with every scenario's share of jobs within the goal, the recommendation and
   the reason, as a line of `data/<run>/simulator/recommendations.jsonl` and in the log; the scenarios' last OpenDC
   runs are in `data/<run>/simulator/decision/`. When no scenario meets the goal, the record says so and recommends

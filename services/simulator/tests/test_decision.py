@@ -5,13 +5,18 @@ import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pytest
 from odt_common.config import SimulatorConfig
 from odt_common.models import Topology
 from odt_common.odc_runner import OpenDCRunner
+from simulator import decision
 from simulator.decision import (
+    BETWEEN_JOBS,
     LEAST_REMAINING,
     DecisionMaker,
+    Job,
     forecast,
+    needed,
     recommend,
     remaining,
     share,
@@ -21,6 +26,12 @@ from .test_window import service
 
 REPO = Path(__file__).resolve().parents[3]
 NOW = datetime(2026, 12, 2, 21, 0, tzinfo=UTC)
+
+
+def waited(workers):
+    """The wait before a down as served with `workers` taking jobs: those left have kept up since 2 minutes,
+    the evaluation before was 30 s ago, with no fewer jobs."""
+    return NOW - timedelta(minutes=2), NOW - timedelta(seconds=30), {"image-batch": 100}, workers
 
 
 def host(name):
@@ -62,9 +73,10 @@ def state(taking, spare=(), waiting=(), running=(), seconds=0):
     return {"timestamp": time, "workers": workers, "jobs": jobs}
 
 
-def maker(tmp_path, run_time=60, opendc=True):
+def maker(tmp_path, run_time=60, opendc=True, workers=0):
     """A decision maker at NOW, with three completed jobs of `run_time` seconds from long before; with the
-    real OpenDC, a worker taking one 1-CPU job at a time, as on node9."""
+    real OpenDC, a worker taking one 1-CPU job at a time, as on node9. With `workers` taking jobs, those
+    left have kept up with the arriving jobs for 2 minutes already, so a down does not wait."""
     binary = REPO / "opendc/bin/OpenDCExperimentRunner/bin/OpenDCExperimentRunner"
     if not opendc:
         binary = tmp_path / "OpenDCExperimentRunner"
@@ -73,6 +85,8 @@ def maker(tmp_path, run_time=60, opendc=True):
     made = DecisionMaker(runner, tmp_path, 30, {"image-batch": 0.9822}, now=lambda: NOW)
     for n in range(3):
         made.completed(f"image-batch-done{n}", NOW - timedelta(minutes=10), run_time)
+    if workers:
+        made.keeping_up = waited(workers)
     return made
 
 
@@ -88,6 +102,14 @@ def test_forecast_at_the_rate_of_the_last_two_minutes():
     assert forecast(0) == []
     assert forecast(8) == [15, 30, 45, 60, 75, 90, 105, 120]  # 8 jobs in 2 minutes: one every 15 s
     assert forecast(1) == [120]
+
+
+def test_the_workers_the_arriving_jobs_keep_busy():
+    # 15 jobs in the last 2 minutes, one every 8 s, each 28 s and BETWEEN_JOBS on a worker: 3.875 workers
+    assert needed({"image-batch": 15}, {"image-batch": 28}) == pytest.approx(15 / 120 * 31)
+    assert needed({}, {}) == 0
+    kinds = needed({"image-batch": 4, "video": 2}, {"image-batch": 27, "video": 57})
+    assert kinds == pytest.approx(4 / 120 * 30 + 2 / 120 * 60)
 
 
 def test_share_within_the_goal():
@@ -132,7 +154,7 @@ def test_the_scenarios_of_a_cluster_state(tmp_path):
 
     def scenarios(*args, **kwargs):
         seen.clear()
-        made.decided = None
+        made.decided, made.keeping_up = None, waited(len(args[0]))
         made.observe(state(*args, **kwargs), topology("cloud0"))
         return sorted((action, len(workers)) for action, workers, _ in seen)
 
@@ -149,6 +171,93 @@ def test_the_scenarios_of_a_cluster_state(tmp_path):
     assert scenarios(["cloud0"]) == [("same", 1)]
     six = [f"cloud{n}" for n in range(6)]
     assert scenarios(six, ["cloud6"], running=busy) == [("down", 5), ("same", 6)]  # 6 is the most
+
+
+def test_no_down_unless_the_workers_left_keep_up_with_the_arrivals(tmp_path, monkeypatch):
+    """A worker without a job right now is not closed while the jobs arriving need it: those submitted in
+    the last 2 minutes, each holding a worker for its run time and BETWEEN_JOBS, must fit the workers left."""
+    names = ["cloud0", "cloud1", "cloud2", "cloud3"]
+    busy = [job(n, 20, 10, f"cloud{n}") for n in range(3)]  # cloud3 has no job right now
+
+    def evaluated(arrived):
+        """The record with `arrived` jobs submitted in the last 2 minutes, the three running ones included."""
+        made = maker(tmp_path, run_time=28, opendc=False, workers=4)
+        made.turnarounds = lambda *_: [1.0]  # every scenario meets the goal
+        for n in range(arrived - 3):
+            made.completed(f"image-batch-earlier{n}", NOW - timedelta(seconds=30 + 8 * n), 28)
+        return made.observe(state(names, ["cloud4"], running=busy), topology("cloud0"))
+
+    def scenarios(record):
+        return [(s["action"], s["workers"]) for s in record["scenarios"]]
+
+    # a job every 8 s, 28 + 3 s each on a worker, keeps 3.88 workers busy: three would not keep up
+    record = evaluated(15)
+    assert scenarios(record) == [("same", 4), ("up", 5)]
+    assert (record["recommended"], record["workers_needed"]) == ("same", 3.88)
+    # 12 jobs in 2 minutes keep 3.1 busy: still more than three
+    assert scenarios(evaluated(12)) == [("same", 4), ("up", 5)]
+    # 11 jobs in 2 minutes keep 2.84 busy: three workers keep up, and the one without a job can be closed
+    record = evaluated(11)
+    assert scenarios(record) == [("down", 3), ("same", 4), ("up", 5)]
+    assert (record["recommended"], record["workers_needed"]) == ("down", 2.84)
+    # the wait before a down is a condition of its own: without one, the workers left still have to keep up
+    monkeypatch.setattr(decision, "DOWN_AFTER", timedelta(0))
+    assert scenarios(evaluated(15)) == [("same", 4), ("up", 5)]
+
+
+def test_a_down_waits_until_the_workers_left_kept_up_for_two_minutes(tmp_path):
+    """A down only once the workers left have kept up with the arriving jobs at every evaluation for 2
+    minutes. The wait starts again when they do not keep up, when the load rises, after a missed evaluation
+    and without a run time. Only a down waits."""
+    made = maker(tmp_path, run_time=28, opendc=False)
+    made.turnarounds = lambda *_: [1.0]  # every scenario meets the goal
+    names, hosts = ["cloud0", "cloud1", "cloud2"], topology("cloud0")
+
+    def at(seconds, arrived=0, **jobs):
+        """What is recommended `seconds` after NOW, `arrived` jobs submitted in the last 2 minutes."""
+        made.now = lambda: NOW + timedelta(seconds=seconds)
+        recent = NOW + timedelta(seconds=seconds - 10)
+        made.submitted = {f"image-batch-{n}": recent for n in range(arrived)}
+        return made.observe(state(names, ["cloud3"], seconds=seconds, **jobs), hosts)["recommended"]
+
+    # no job arrives: two of the three workers would keep up; the down comes 2 minutes on
+    assert [at(seconds) for seconds in (0, 30, 60, 90, 120, 150)] == ["same"] * 4 + ["down"] * 2
+    # the load rises, to one that two workers still keep up with: the wait starts again
+    assert [at(seconds, 2) for seconds in (180, 210, 240, 270, 300)] == ["same"] * 4 + ["down"]
+    assert at(330, 1) == "down"  # a lower load: no new wait
+    # a load two workers do not keep up with: no down, nor in the 2 minutes after it
+    assert at(360, 9) == "same"
+    assert [at(seconds, 2) for seconds in (390, 420, 450, 480, 510)] == ["same"] * 4 + ["down"]
+    # an evaluation was missed (none for more than two intervals): the wait starts again
+    assert [at(seconds, 2) for seconds in (600, 630, 660, 690, 720)] == ["same"] * 4 + ["down"]
+    # a kind of job without a run time: the load is not known, and the wait starts again
+    other = {**job("x", 5), "job_name": "video-1"}
+    assert at(750, 2, waiting=[other]) is None
+    assert [at(seconds, 2) for seconds in (780, 810, 840, 870, 900)] == ["same"] * 4 + ["down"]
+    # an up does not wait: the first evaluation that asks for one recommends it
+    fresh = maker(tmp_path, run_time=28, opendc=False)
+    fresh.turnarounds = lambda action, *_: [1.0] if action == "up" else [500.0]
+    assert fresh.observe(state(names, ["cloud3"]), hosts)["recommended"] == "up"
+
+
+def test_the_wait_for_a_down_starts_again_when_the_number_of_workers_changes(tmp_path):
+    """After a down from 4 workers to 3, the next one, from 3 to 2, waits its own 2 minutes; so does a
+    down after a worker was opened."""
+    made = maker(tmp_path, run_time=28, opendc=False)
+    made.turnarounds = lambda *_: [1.0]  # every scenario meets the goal
+
+    def at(seconds, names):
+        made.now = lambda: NOW + timedelta(seconds=seconds)
+        return made.observe(state(names, seconds=seconds), topology("cloud0"))["recommended"]
+
+    four = ["cloud0", "cloud1", "cloud2", "cloud3"]
+    assert [at(seconds, four) for seconds in (0, 30, 60, 90, 120)] == ["same"] * 4 + ["down"]
+    # the down is applied: three workers take jobs now
+    assert [at(seconds, four[:3]) for seconds in (150, 180, 210, 240, 270)] == ["same"] * 4 + [
+        "down"
+    ]
+    # a worker is opened again: four, and the wait starts again as well
+    assert [at(seconds, four) for seconds in (300, 330, 360, 390, 420)] == ["same"] * 4 + ["down"]
 
 
 def test_no_down_with_at_most_one_worker_taking_jobs(tmp_path):
@@ -209,7 +318,7 @@ def test_up_when_only_one_more_worker_meets_the_goal(tmp_path):
 
 def test_down_when_fewer_workers_still_meet_the_goal(tmp_path):
     """Three workers, two with a job, one idle: two workers still finish every job within 120 s."""
-    made = maker(tmp_path, run_time=30)
+    made = maker(tmp_path, run_time=30, workers=3)
     running = [job("a", 11, 10, "cloud0"), job("b", 11, 10, "cloud1")]
     names = ["cloud0", "cloud1", "cloud2"]
     record = made.observe(state(names, running=running), topology(*names), None)
@@ -218,6 +327,30 @@ def test_down_when_fewer_workers_still_meet_the_goal(tmp_path):
         ("same", 3, 1.0),
     ]
     assert record["recommended"] == "down" and record["scenarios"][0]["jobs"] == 4
+
+
+def test_a_worker_starts_its_next_job_a_few_seconds_after_the_last(tmp_path):
+    """BETWEEN_JOBS pass on a worker from a job's end to the next one's start, once per job: the next job
+    starts that much later, and no job takes longer itself, running or waiting."""
+    made, hosts = maker(tmp_path), topology("cloud0")
+    assert BETWEEN_JOBS == 3
+    # one job submitted 30 s ago that runs 20 s more; two that wait: the first starts at 20 + 3 and is done
+    # at 83, the second starts at 83 + 3 and is done at 146
+    jobs = [
+        Job("running", "image-batch", -30, 20, 1, 512, "cloud0"),
+        Job("first", "image-batch", -10, 60, 1, 512),
+        Job("second", "image-batch", -5, 60, 1, 512),
+    ]
+    times = made.turnarounds("same", ["cloud0"], jobs, NOW, hosts, None)
+    assert times == pytest.approx([30 + 20, 10 + 83, 5 + 146], abs=0.01)
+    # a job that finds the worker free starts at once: its run time is all it takes
+    alone = [Job("alone", "image-batch", 0, 60, 1, 512)]
+    assert made.turnarounds("same", ["cloud0"], alone, NOW, hosts, None) == pytest.approx([60])
+    # with a second worker, free: the first waiting job starts there (within OpenDC's scheduling cycle of a
+    # second), the second one on the first worker, after the running job as before
+    running, first, second = made.turnarounds("up", ["cloud0", "cloud1"], jobs, NOW, hosts, None)
+    assert (running, second) == pytest.approx((30 + 20, 5 + 20 + 3 + 60), abs=0.01)
+    assert 10 + 60 <= first < 10 + 60 + 1
 
 
 def test_a_job_on_a_cordoned_worker_takes_no_worker(tmp_path):

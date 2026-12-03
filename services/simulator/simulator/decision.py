@@ -9,11 +9,22 @@ recommends (recommendations.jsonl in the simulator's folder, and the log): nothi
   estimated to still run), those waiting (in the order they were submitted), and those forecast to arrive.
 - up only below MAX_WORKERS workers and with a worker to open (ready, cordoned); down only while more than one
   worker takes jobs and one of them has none, the one to close: the last worker that takes jobs never is.
+- down only while the workers left would keep up with the jobs arriving: their capacity, workers left /
+  (run time + BETWEEN_JOBS), is at least the rate of the jobs submitted in the last ARRIVALS_WINDOW. A worker
+  that has no job for a moment is not closed for that: the load has to have been that low over the window.
+- down only after a wait: the workers left have kept up at every evaluation for DOWN_AFTER. The wait starts
+  again when they do not, when the load rises (more jobs arrived in the window than by the evaluation
+  before), when the number of workers taking jobs changes (after a down from 4 to 3, the one from 3 to 2
+  waits its own time), and without data (an evaluation missed, or no run time for a kind of job). Only a
+  down waits.
 - The forecast: the jobs submitted in the last ARRIVALS_WINDOW give the arrival rate; for the next FORECAST,
   jobs arrive at that rate, evenly spaced.
 - A job's run time: the median of the last RUN_TIMES completed jobs of its kind. For a running job: of those
   that ran at least as long as it has so far, less that time, so a job that has outrun the median is not
-  taken for done."""
+  taken for done.
+- Between two jobs: a worker starts its next job BETWEEN_JOBS after a job's end, the time the cluster takes
+  to free it and start the next container. A job holds its worker that much longer than it runs; its own
+  time, from its submission to its result, is no longer for it."""
 
 import json
 import logging
@@ -41,6 +52,9 @@ FORECAST = timedelta(minutes=2)  # how far ahead jobs are forecast, at that rate
 RUN_TIMES = 20  # the completed jobs of a kind whose run times estimate a job's
 STATE_MAX_AGE = timedelta(seconds=30)  # an older cluster state is not decided from
 LEAST_REMAINING = 1.0  # seconds a running job still runs when it has outrun every completed one
+BETWEEN_JOBS = 3.0  # seconds from a job's end to the start of the next one on its worker (on node9)
+# how long the workers left must have kept up with the arriving jobs, at every evaluation, for a down
+DOWN_AFTER = timedelta(minutes=2)
 
 
 @dataclass(frozen=True)
@@ -76,6 +90,14 @@ def forecast(submitted: int) -> list[float]:
         return []
     gap = ARRIVALS_WINDOW.total_seconds() / submitted
     return [gap * n for n in range(1, int(FORECAST.total_seconds() / gap + 1e-9) + 1)]
+
+
+def needed(arrivals: dict[str, int], run_times: dict[str, float]) -> float:
+    """The workers the arriving jobs keep busy: the jobs of each kind submitted in the last ARRIVALS_WINDOW,
+    arriving at that rate, each holding a worker for its run time and BETWEEN_JOBS. N workers keep up with
+    them while it is at most N: their capacity, N / (run time + BETWEEN_JOBS), is at least the arrival rate."""
+    window = ARRIVALS_WINDOW.total_seconds()
+    return sum(n / window * (run_times[k] + BETWEEN_JOBS) for k, n in arrivals.items())
 
 
 def share(turnarounds: list[float]) -> float:
@@ -117,6 +139,9 @@ class DecisionMaker:
         self.run_times: dict[str, deque[float]] = defaultdict(lambda: deque(maxlen=RUN_TIMES))
         self.asked: dict[str, tuple[int, int]] = {}  # what a job of a kind asks: CPUs, memory [MB]
         self.decided: datetime | None = None  # the state of the last evaluation
+        # the wait before a down: since when the workers left have kept up with the arriving jobs at every
+        # evaluation, the last of these evaluations, the jobs that had arrived by it, the workers taking jobs
+        self.keeping_up: tuple[datetime, datetime, dict[str, int], int] | None = None
 
     def completed(self, name: str, submitted: datetime, seconds: float) -> None:
         """A job that is done: its run time joins its kind's, its submission the arrivals."""
@@ -154,6 +179,26 @@ class DecisionMaker:
         logger.info(f"Recommendation: {record['recommended'] or 'none'}; {record['reason']}")
         return record
 
+    def kept_up(
+        self, now: datetime, fits: bool, arrivals: dict[str, int], workers: int
+    ) -> timedelta:
+        """For how long the workers left have kept up with the arriving jobs at every evaluation up to this
+        one, where they do (`fits`) or not. The time starts again when they do not, when the load rises
+        (more jobs of a kind arrived in the last ARRIVALS_WINDOW than by the evaluation before), when the
+        number of `workers` taking jobs changes (after a down, the next one waits its own time), and when
+        the evaluation before is more than two intervals back: one was missed, there was no data."""
+        if not fits:
+            self.keeping_up = None
+            return timedelta(0)
+        since = now
+        if self.keeping_up:
+            start, last, arrived, taking = self.keeping_up
+            rose = any(count > arrived.get(k, 0) for k, count in arrivals.items())
+            if not rose and workers == taking and now - last <= 2 * self.every:
+                since = start
+        self.keeping_up = (since, now, arrivals, workers)
+        return now - since
+
     def evaluate(
         self, state: dict, now: datetime, topology: Topology, scheduler: str | None
     ) -> dict:
@@ -177,9 +222,11 @@ class DecisionMaker:
         kinds = {kind(job["job_name"]) for job in waiting + running} | set(arrivals)
         unknown = sorted(k for k in kinds if not self.run_times[k])
         if unknown:  # no run time to give its jobs
+            self.keeping_up = None  # nor a load to keep up with: the wait for a down starts again
             reason = f"no completed {', '.join(unknown)} job yet to take a run time from"
             return record | {"scenarios": [], "recommended": None, "reason": reason}
         median = {k: statistics.median(self.run_times[k]) for k in sorted(kinds)}
+        need = needed(arrivals, median)
 
         def here(job: dict, seconds: float, worker: str | None = None) -> Job:
             age = (now - datetime.fromisoformat(job["creation_time"])).total_seconds()
@@ -205,7 +252,11 @@ class DecisionMaker:
             # the one to open: without a job still on it, if there is such a worker
             scenarios.append(("up", [*taking, min(spare, key=lambda name: (name in busy, name))]))
         idle = [name for name in taking if name not in busy]
-        if idle and len(taking) > 1:
+        # a worker without a job now is not closed for that alone: the workers left have to keep up with the
+        # jobs that arrived over the last ARRIVALS_WINDOW, and to have done so at every evaluation for DOWN_AFTER
+        fits = len(taking) > 1 and need <= len(taking) - 1
+        waited = self.kept_up(now, fits, arrivals, len(taking))
+        if idle and fits and waited >= DOWN_AFTER:
             scenarios.insert(0, ("down", [name for name in taking if name != idle[0]]))
         with ThreadPoolExecutor() as pool:
             results = list(
@@ -229,6 +280,8 @@ class DecisionMaker:
         return record | {
             "jobs_forecast": len(coming),
             "run_time_s": median,
+            "workers_needed": round(need, 2),
+            "kept_up_s": round(waited.total_seconds()),
             "scenarios": outcome,
             "recommended": recommended,
             "reason": reason,
@@ -269,7 +322,8 @@ class DecisionMaker:
         for id, job in enumerate(simulated, 1):
             # a millisecond apart, so that jobs of the same moment keep their order
             start = now + timedelta(seconds=max(job.submitted, 0.0), milliseconds=id)
-            duration = round(job.seconds * 1000)
+            # it holds its worker BETWEEN_JOBS longer than it runs: the next job starts that much later
+            duration = round((job.seconds + BETWEEN_JOBS) * 1000)
             usage = self.cpu_profiles.get(job.kind, job.cpus) / job.cpus * speed
             whole = Fragment(id=id, duration=duration, cpu_count=job.cpus, cpu_usage=usage)
             tasks.append(
@@ -297,5 +351,6 @@ class DecisionMaker:
         for id, job in enumerate(simulated, 1):
             done = float(last["finish_time"].get(id, math.nan) - last["submission_time"].get(id, 0))
             waited = max(job.submitted, 0.0) - job.submitted  # before the decision
-            times.append(waited + done / 1000 if math.isfinite(done) else math.inf)
+            # its result is ready when it ends, BETWEEN_JOBS before its worker is free: no part of its time
+            times.append(waited + done / 1000 - BETWEEN_JOBS if math.isfinite(done) else math.inf)
         return times
