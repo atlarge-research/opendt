@@ -9,26 +9,42 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from odt_common.config import SimulatorConfig
+from odt_common.config import DecisionPolicy, SimulatorConfig
 from odt_common.models import Topology
 from odt_common.odc_runner import OpenDCRunner
-from simulator import decision
 from simulator.decision import (
     BETWEEN_JOBS,
     LEAST_REMAINING,
     DecisionMaker,
     Job,
+    binned,
     forecast,
+    horizon,
     needed,
+    poisson_quantile,
     recommend,
     remaining,
     share,
+    trend,
 )
 
 from .test_window import service
 
 REPO = Path(__file__).resolve().parents[3]
 NOW = datetime(2026, 12, 2, 21, 0, tzinfo=UTC)
+# the decision maker as it was first: a flat forecast of the last 2 minutes, at about the expected number of jobs,
+# one worker more at most, no margin over the goal and no idle worker in reserve; the tests of what did not
+# change since run on it, so their numbers stay the same
+LEGACY = DecisionPolicy(
+    plan_share=0.95,
+    max_step_up=1,
+    idle_reserve=0,
+    forecast="flat",
+    horizon="fixed",
+    forecast_minutes=2,
+    history_minutes=2,
+    forecast_quantile=0.5,
+)
 
 
 def waited(workers):
@@ -76,16 +92,19 @@ def state(taking, spare=(), waiting=(), running=(), seconds=0):
     return {"timestamp": time, "workers": workers, "jobs": jobs}
 
 
-def maker(tmp_path, run_time=60, opendc=True, workers=0):
+def maker(tmp_path, run_time=60, opendc=True, workers=0, policy=LEGACY):
     """A decision maker at NOW, with three completed jobs of `run_time` seconds from long before; with the
     real OpenDC, a worker taking one 1-CPU job at a time, as on node9. With `workers` taking jobs, those
-    left have kept up with the arriving jobs for 2 minutes already, so a down does not wait."""
+    left have kept up with the arriving jobs for 2 minutes already, so a down does not wait. By the LEGACY
+    policy, unless another is given."""
     binary = REPO / "opendc/bin/OpenDCExperimentRunner/bin/OpenDCExperimentRunner"
     if not opendc:
         binary = tmp_path / "OpenDCExperimentRunner"
         binary.touch(mode=0o755)
     runner = OpenDCRunner(binary, cpu_allocation_ratio=0.8)
-    made = DecisionMaker(runner, tmp_path, 30, {"image-batch": 0.9822}, now=lambda: NOW)
+    made = DecisionMaker(
+        runner, tmp_path, 30, {"image-batch": 0.9822}, now=lambda: NOW, policy=policy
+    )
     for n in range(3):
         made.completed(f"image-batch-done{n}", NOW - timedelta(minutes=10), run_time)
     if workers:
@@ -102,9 +121,35 @@ def test_remaining_run_time():
 
 
 def test_forecast_at_the_rate_of_the_last_two_minutes():
-    assert forecast(0) == []
-    assert forecast(8) == [15, 30, 45, 60, 75, 90, 105, 120]  # 8 jobs in 2 minutes: one every 15 s
-    assert forecast(1) == [120]
+    # flat, about the expected number: 8 jobs in 2 minutes, 2 per bin of 30 s, arrive one every 15 s
+    assert forecast([0.0] * 4, 30) == []
+    assert forecast([2.0] * 4, 30) == [15, 30, 45, 60, 75, 90, 105, 120]
+    assert forecast([0.25] * 4, 30) == [120]
+
+
+def test_a_forecast_plans_for_a_burst():
+    # 8 jobs expected: at the 80% quantile of a Poisson count, 10 are planned for, spread as expected
+    assert poisson_quantile(8, 0.5) == 8 and poisson_quantile(8, 0.8) == 10
+    assert poisson_quantile(0, 0.8) == 0 and poisson_quantile(3, 0.5) == 3
+    assert len(forecast([2.0] * 4, 30, 0.8)) == 10
+    # more jobs expected later: they arrive closer together there
+    rising = forecast([1.0, 2.0, 3.0, 4.0], 30)
+    assert len(rising) == 10 and rising[1] - rising[0] > rising[-1] - rising[-2]
+
+
+def test_the_trend_of_the_arrivals():
+    assert trend([4, 4, 4, 4], 3, 0.5, 0.3) == [4, 4, 4]  # steady: as many ahead
+    rising = trend([0, 2, 4, 6, 8], 2, 0.5, 0.3)
+    assert rising[0] > 6 and rising[1] > rising[0]  # rising: more, and more after that
+    assert trend([8, 6, 4, 2, 0], 4, 0.5, 0.3)[-1] == 0  # falling: never below none
+    # the jobs per bin of 30 s, the last bin up to now, oldest first
+    times = [NOW - timedelta(seconds=s) for s in (5, 29, 31, 95, 200)]
+    assert binned(times, NOW, timedelta(seconds=30), 4) == [
+        1,
+        0,
+        1,
+        2,
+    ]  # 200 s ago: before the bins
 
 
 def test_the_workers_the_arriving_jobs_keep_busy():
@@ -122,24 +167,70 @@ def test_share_within_the_goal():
     assert share([]) == 1
 
 
-def test_recommends_the_fewest_workers_that_meet_the_goal():
-    def scenario(action, workers, part):
-        return {"action": action, "workers": workers, "share": part, "meets": part >= 0.95}
+def scenario(action, workers, part, step=1, plan=0.95):
+    return {
+        "action": action,
+        "step": 0 if action == "same" else step,
+        "workers": workers,
+        "share": part,
+        "meets": part >= plan,
+    }
 
+
+def test_recommends_the_fewest_workers_that_meet_the_goal():
     three = [scenario("down", 2, 0.5), scenario("same", 3, 0.95), scenario("up", 4, 1.0)]
-    action, reason = recommend(three)
-    assert action == "same"
+    best, reason = recommend(three, LEGACY)
+    assert best["action"] == "same"
     assert reason == (
         "same has the fewest workers that meet the goal of 95% of the jobs within 120 s: "
         "down (2 workers) 50%, same (3 workers) 95%, up (4 workers) 100%"
     )
-    assert recommend([scenario("down", 2, 1.0), *three[1:]])[0] == "down"
-    action, reason = recommend([scenario("same", 1, 0.17), scenario("up", 2, 0.9)])
-    assert action is None
-    assert reason == (
-        "no scenario meets the goal of 95% of the jobs within 120 s: "
-        "same (1 worker) 17%, up (2 workers) 90%"
+    assert recommend([scenario("down", 2, 1.0), *three[1:]], LEGACY)[0]["action"] == "down"
+    assert recommend([], LEGACY) == (None, "no scenario")
+
+
+def test_when_no_scenario_meets_the_goal_the_closest_one_is_taken():
+    """An overloaded datacenter still scales up: the scenario that comes closest to the goal, of as close ones
+    the fewest workers, never a down."""
+    best, reason = recommend(
+        [scenario("same", 1, 0.17), scenario("up", 2, 0.6), scenario("up", 3, 0.9, step=2)], LEGACY
     )
+    assert (best["action"], best["step"]) == ("up", 2)
+    assert reason == (
+        "no scenario meets the goal of 95% of the jobs within 120 s, up+2 comes closest: "
+        "same (1 worker) 17%, up (2 workers) 60%, up+2 (3 workers) 90%"
+    )
+    # as close: the fewest workers; a more workers that do not help are not opened
+    tied = [scenario("same", 2, 0.5), scenario("up", 3, 0.5), scenario("up", 4, 0.5, step=2)]
+    assert recommend(tied, LEGACY)[0]["action"] == "same"
+    # a down is never the closest, even when it comes as close
+    assert (
+        recommend([scenario("down", 1, 0.5), scenario("same", 2, 0.5)], LEGACY)[0]["action"]
+        == "same"
+    )
+
+
+def test_the_goal_is_planned_with_a_margin():
+    policy = DecisionPolicy(idle_reserve=0)  # 95%, planned for 97%
+    close = [scenario("same", 2, 0.96, plan=0.97), scenario("up", 3, 0.98, plan=0.97)]
+    best, reason = recommend(close, policy)
+    assert best["action"] == "up"
+    assert reason.startswith(
+        "up has the fewest workers that meet the goal of 95% of the jobs within 120 s, planned for 97%"
+    )
+    with pytest.raises(ValueError):
+        DecisionPolicy(goal_share=0.95, plan_share=0.9)
+
+
+def test_an_idle_worker_is_kept_in_reserve():
+    """With the busy workers and the reserve as the floor: an up where the goal alone would keep the same, as
+    far as there are workers to open."""
+    policy = DecisionPolicy(plan_share=0.95)  # one idle worker in reserve
+    met = [scenario("same", 2, 1.0), scenario("up", 3, 1.0), scenario("up", 4, 1.0, step=2)]
+    best, reason = recommend(met, policy, floor=3)
+    assert best["workers"] == 3 and reason.endswith("; up keeps 1 worker idle in reserve")
+    assert recommend(met, policy, floor=2)[0]["action"] == "same"  # an idle worker already
+    assert recommend(met[:1], policy, floor=3)[0]["action"] == "same"  # none to open
 
 
 def test_the_scenarios_of_a_cluster_state(tmp_path):
@@ -176,15 +267,15 @@ def test_the_scenarios_of_a_cluster_state(tmp_path):
     assert scenarios(six, ["cloud6"], running=busy) == [("down", 5), ("same", 6)]  # 6 is the most
 
 
-def test_no_down_unless_the_workers_left_keep_up_with_the_arrivals(tmp_path, monkeypatch):
+def test_no_down_unless_the_workers_left_keep_up_with_the_arrivals(tmp_path):
     """A worker without a job right now is not closed while the jobs arriving need it: those submitted in
     the last 2 minutes, each holding a worker for its run time and BETWEEN_JOBS, must fit the workers left."""
     names = ["cloud0", "cloud1", "cloud2", "cloud3"]
     busy = [job(n, 20, 10, f"cloud{n}") for n in range(3)]  # cloud3 has no job right now
 
-    def evaluated(arrived):
+    def evaluated(arrived, policy=LEGACY):
         """The record with `arrived` jobs submitted in the last 2 minutes, the three running ones included."""
-        made = maker(tmp_path, run_time=28, opendc=False, workers=4)
+        made = maker(tmp_path, run_time=28, opendc=False, workers=4, policy=policy)
         made.turnarounds = lambda *_: [1.0]  # every scenario meets the goal
         for n in range(arrived - 3):
             made.completed(f"image-batch-earlier{n}", NOW - timedelta(seconds=30 + 8 * n), 28)
@@ -204,8 +295,8 @@ def test_no_down_unless_the_workers_left_keep_up_with_the_arrivals(tmp_path, mon
     assert scenarios(record) == [("down", 3), ("same", 4), ("up", 5)]
     assert (record["recommended"], record["workers_needed"]) == ("down", 2.84)
     # the wait before a down is a condition of its own: without one, the workers left still have to keep up
-    monkeypatch.setattr(decision, "DOWN_AFTER", timedelta(0))
-    assert scenarios(evaluated(15)) == [("same", 4), ("up", 5)]
+    no_wait = LEGACY.model_copy(update={"down_after_seconds": 0})
+    assert scenarios(evaluated(15, no_wait)) == [("same", 4), ("up", 5)]
 
 
 def test_a_down_waits_until_the_workers_left_kept_up_for_two_minutes(tmp_path):
@@ -310,12 +401,15 @@ def test_up_when_only_one_more_worker_meets_the_goal(tmp_path):
     hosts = json.loads((tmp_path / "decision/up/input/topology.json").read_text())
     assert [h["name"] for h in hosts["clusters"][0]["hosts"]] == ["cloud0", "cloud1"]
 
-    # without a worker to open, nothing meets the goal, and that is what the record says
+    # without a worker to open, nothing meets the goal: the same comes closest, and the record says so
     made.decided = None
     record = made.observe(state(["cloud0"], [], waiting, [running]), topology("cloud0"), None)
-    assert record["recommended"] is None and [s["action"] for s in record["scenarios"]] == ["same"]
+    assert record["recommended"] == "same" and [s["action"] for s in record["scenarios"]] == [
+        "same"
+    ]
     assert record["reason"] == (
-        "no scenario meets the goal of 95% of the jobs within 120 s: same (1 worker) 17%"
+        "no scenario meets the goal of 95% of the jobs within 120 s, same comes closest: "
+        "same (1 worker) 17%"
     )
 
 
@@ -364,7 +458,15 @@ def test_a_job_on_a_cordoned_worker_takes_no_worker(tmp_path):
     record = made.observe(state(["cloud0"], running=[leaving]), topology("cloud0"), None)
     assert made.submitted == {}  # submitted before the last two minutes: no arrival, no forecast
     assert record["scenarios"] == [
-        {"action": "same", "workers": 1, "jobs": 1, "within_goal": 0, "share": 0.0, "meets": False}
+        {
+            "action": "same",
+            "step": 0,
+            "workers": 1,
+            "jobs": 1,
+            "within_goal": 0,
+            "share": 0.0,
+            "meets": False,
+        }
     ]
 
 
@@ -494,3 +596,182 @@ def test_the_simulator_sends_an_up_or_a_down_to_the_scale_api(tmp_path, scale_ap
 
 def test_off_without_the_setting():
     assert SimulatorConfig().decide_seconds is None and SimulatorConfig().decide_url is None
+
+
+def test_up_scenarios_open_one_to_max_step_up_workers(tmp_path):
+    """up, up+2, up+3, as far as there are workers to open and below max_workers; each in its own folder,
+    the ones without a job opened first."""
+    policy = LEGACY.model_copy(update={"max_step_up": 3})
+    made = maker(tmp_path, opendc=False, policy=policy)
+    seen = {}
+
+    def turnarounds(action, workers, *_):
+        seen[action] = workers
+        return [1.0]
+
+    made.turnarounds = turnarounds
+    busy = [job(n, 30, 10, f"cloud{n}") for n in range(2)]
+    leaving = job("leaving", 30, 10, "cloud3")  # still finishing on a cordoned worker
+
+    def scenarios(taking, spare):
+        seen.clear()
+        made.decided = None
+        record = made.observe(state(taking, spare, running=busy + [leaving]), topology("cloud0"))
+        return [(s["action"], s["step"], s["workers"]) for s in record["scenarios"]]
+
+    spare = ["cloud5", "cloud3", "cloud4"]
+    assert scenarios(["cloud0", "cloud1"], spare) == [
+        ("same", 0, 2),
+        ("up", 1, 3),
+        ("up", 2, 4),
+        ("up", 3, 5),
+    ]
+    assert seen["up+2"] == ["cloud0", "cloud1", "cloud4", "cloud5"]  # cloud3 still has a job
+    assert seen["up+3"][-1] == "cloud3"
+    assert scenarios(["cloud0", "cloud1"], spare[:1]) == [("same", 0, 2), ("up", 1, 3)]
+    five = ["cloud0", "cloud1", "cloud2", "cloud6", "cloud7"]
+    assert scenarios(five, spare) == [("same", 0, 5), ("up", 1, 6)]  # 6 is the most
+
+
+def test_the_reserve_opens_a_worker_and_holds_a_down(tmp_path):
+    """Every worker busy and the goal met: one more is opened, to keep one idle. Two workers idle: one can be
+    closed; one idle: it is the reserve, no down."""
+    policy = LEGACY.model_copy(update={"idle_reserve": 1})
+    made = maker(tmp_path, opendc=False, workers=3, policy=policy)
+    made.turnarounds = lambda *_: [1.0]  # every scenario meets the goal
+    names = ["cloud0", "cloud1", "cloud2"]
+
+    def evaluated(running):
+        made.decided, made.keeping_up = None, waited(3)
+        return made.observe(state(names, ["cloud3"], running=running), topology("cloud0"))
+
+    record = evaluated([job(n, 20, 10, f"cloud{n}") for n in range(3)])
+    assert (record["recommended"], record["workers_floor"]) == ("up", 4)
+    assert record["reason"].endswith("; up keeps 1 worker idle in reserve")
+    one_idle = evaluated([job(n, 20, 10, f"cloud{n}") for n in range(2)])
+    assert [s["action"] for s in one_idle["scenarios"]] == ["same", "up"]
+    assert one_idle["recommended"] == "same"
+    two_idle = evaluated([job(0, 20, 10, "cloud0")])
+    assert [s["action"] for s in two_idle["scenarios"]] == ["down", "same", "up"]
+    assert two_idle["recommended"] == "down"
+
+
+def test_an_overloaded_datacenter_opens_as_many_as_help(tmp_path):
+    """No scenario meets the goal: the up that comes closest is recommended, and sent as one decision of that
+    many workers."""
+    policy = LEGACY.model_copy(update={"max_step_up": 3})
+    made = maker(tmp_path, opendc=False, policy=policy)
+    within = {"same": 0.2, "up": 0.5, "up+2": 0.8, "up+3": 0.8}
+    made.turnarounds = lambda action, *_: (
+        [1.0] * int(10 * within[action]) + [500.0] * int(10 - 10 * within[action])
+    )
+    record = made.observe(state(["cloud0"], ["cloud1", "cloud2", "cloud3"]), topology("cloud0"))
+    assert (record["recommended"], record["recommended_step"], record["recommended_workers"]) == (
+        "up",
+        2,
+        3,
+    )
+    assert "up+2 comes closest" in record["reason"]
+
+
+def test_the_trend_forecasts_once_four_bins_are_seen(tmp_path):
+    """The forecast is flat until 2 minutes of arrivals have been seen; then it follows their trend."""
+    # the trend, 4 minutes ahead
+    policy = DecisionPolicy(idle_reserve=0, forecast_quantile=0.5, horizon="fixed")
+    made = maker(tmp_path, run_time=20, opendc=False, policy=policy)
+    made.turnarounds = lambda *_: [1.0]
+
+    def at(seconds, arrived):
+        """The record `seconds` after NOW, jobs arriving faster and faster: `arrived` per 30 s so far."""
+        made.now = lambda: NOW + timedelta(seconds=seconds)
+        made.decided = None
+        for bin_, count in enumerate(arrived):
+            for n in range(count):
+                made.submitted[f"image-batch-{bin_}x{n}"] = NOW + timedelta(
+                    seconds=30 * bin_ + 1 + n
+                )
+        return made.observe(state(["cloud0", "cloud1"], seconds=seconds), topology("cloud0"))
+
+    first = at(0, [])
+    assert first["forecast"]["method"] == "flat" and first["jobs_forecast"] == 0
+    rising = at(150, [1, 2, 3, 4, 5])  # five bins: 1, 2, 3, 4, then 5 jobs per 30 s
+    assert rising["forecast"]["method"] == "trend"
+    # flat, the 9 jobs of the last 2 minutes would give 18 in 4 minutes; the trend expects more
+    assert rising["forecast"]["expected_jobs"]["image-batch"] > 18
+    assert rising["jobs_forecast"] == poisson_quantile(
+        rising["forecast"]["expected_jobs"]["image-batch"], 0.5
+    )
+
+
+def test_in_the_deadline_order_a_late_job_waits_behind_those_that_can_still_make_it(tmp_path):
+    """One worker; a job that waits since 100 s (it misses 120 s whenever it starts) and one that waits since
+    5 s, each 60 s. By submission, the late one runs first, and both miss; in the deadline order, the other
+    one makes it."""
+    hosts = topology("cloud0")
+    jobs = [
+        Job("late", "image-batch", -100, 60, 1, 512),
+        Job("fresh", "image-batch", -5, 60, 1, 512),
+    ]
+    fifo = maker(tmp_path / "fifo").turnarounds("same", ["cloud0"], jobs, NOW, hosts, None)
+    assert fifo == pytest.approx([100 + 60, 5 + 63 + 60], abs=0.01)
+    deadline = LEGACY.model_copy(update={"queue_order": "deadline"})
+    made = maker(tmp_path / "deadline", policy=deadline)
+    # in the order OpenDC placed them: the fresh one first
+    fresh, late = made.turnarounds("same", ["cloud0"], jobs, NOW, hosts, None)
+    assert fresh == pytest.approx(5 + 60, abs=0.01)
+    assert late == pytest.approx(100 + 63 + 60, abs=0.01)
+    assert share([late, fresh]) == 0.5 and share(fifo) == 0
+
+
+def test_the_simulator_sends_how_many_workers_to_open(tmp_path, scale_api):
+    url, got, answers = scale_api
+    s = service(tmp_path)
+    s.status_topic, s.simulated_topology, s.decide_url = "dc.status", topology("cloud0"), url
+    s.decision = maker(tmp_path, opendc=False, policy=LEGACY.model_copy(update={"max_step_up": 3}))
+    # only two more workers meet the goal: one decision of two workers
+    s.decision.turnarounds = lambda action, *_: [1.0] if action in ("up+2", "up+3") else [500.0]
+    answers.append([{"action": "uncordon", "node": f"cloud{n}", "refused": None} for n in (1, 2)])
+    s._process_status_message(state(["cloud0"], ["cloud1", "cloud2", "cloud3"]))
+    assert (got[0]["action"], got[0]["count"]) == ("up", 2)
+
+
+def test_the_horizon_is_as_far_as_the_situation_needs():
+    """Under a load the workers do not keep up with: until the waits pass the goal, a quarter and a bin more; with
+    a queue they keep up with: until it drains; else the least; within the least and the most."""
+
+    def ahead(load, workers, backlog):
+        return horizon(load, workers, backlog, 120, 120, 600, 30)
+
+    # live-1 at 134 s: 4 jobs waiting (33 s of a worker each) on 3 workers, a load of 4.12 workers
+    seconds, why = ahead(4.12, 3, 4 * 33)
+    assert seconds == pytest.approx(1.25 * (120 - 44) / (1.12 / 3) + 30)
+    assert why == "load 4.12 on 3 workers: waits pass 120 s in 204 s"
+    # 104 s: slower growth, the waits pass the goal in 450 s: almost the most
+    assert ahead(3.58, 3, 3 * 33)[0] == pytest.approx(1.25 * (120 - 33) / (0.58 / 3) + 30)
+    assert ahead(3.2, 3, 0)[0] == 600  # slower still: the most
+    assert ahead(3.0, 3, 0)[0] == 600  # exactly at capacity: the waits never stop growing
+    assert ahead(6.0, 3, 1000)[0] == 120  # the waits pass the goal now: the least shows it
+    # a queue the workers keep up with: until it drains
+    assert ahead(2.5, 3, 99) == (198, "load 2.50 on 3 workers: the queue drains in 198 s")
+    assert ahead(1.0, 3, 0) == (120, "load 1.00 on 3 workers, no queue")
+    assert ahead(1.0, 0, 0) == (600, "no worker takes jobs")
+
+
+def test_a_load_that_cannot_last_is_seen_far_enough_ahead(tmp_path):
+    """Jobs arrive faster than three workers finish them: the horizon grows past the least, and the record says
+    how far and why."""
+    policy = DecisionPolicy(forecast="flat", idle_reserve=0)  # a dynamic horizon, 2 to 10 minutes
+    made = maker(tmp_path, run_time=30, opendc=False, policy=policy)
+    made.turnarounds = lambda *_: [1.0]
+    # 15 jobs in 2 minutes: three running, one waiting, eleven done
+    made.submitted = {f"image-batch-d{n}": NOW - timedelta(seconds=8 * n + 38) for n in range(11)}
+    names = ["cloud0", "cloud1", "cloud2"]
+    running = [job(n, 20, 10, f"cloud{n}") for n in range(3)]
+    record = made.observe(state(names, ["cloud3"], [job("w", 5)], running), topology("cloud0"))
+    assert record["jobs_submitted_in_window"] == {"image-batch": 15}
+    # 15 jobs in 2 minutes, 33 s each on a worker: a load of 4.12 workers
+    assert record["forecast"]["load_workers"] == pytest.approx(15 / 120 * 33, abs=0.01)
+    assert record["forecast"]["horizon_s"] > 120
+    assert record["forecast"]["horizon_why"].startswith("load 4.12 on 3 workers: waits pass 120 s")
+    # flat, about the expected number at the 80% quantile, over that horizon
+    assert record["jobs_forecast"] >= 15 / 120 * record["forecast"]["horizon_s"]

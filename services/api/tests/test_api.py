@@ -406,6 +406,23 @@ def test_a_decision_goes_to_dc_vitro_with_who_made_it(dc_vitro):
     ]
 
 
+def test_a_decision_of_several_workers_goes_to_dc_vitro(dc_vitro):
+    asked, answers = dc_vitro
+    answers["/decisions"] = [decided("cloud1"), decided("cloud2")]
+    made = data(main.scale(main.Decision(action="up", decider="simulator", count=2)))
+    assert [d["node"] for d in made] == ["cloud1", "cloud2"]
+    assert asked[0][2] == {"action": "up", "decider": "simulator", "by": "Automatic", "count": 2}
+    # one worker when one is named, and for a reset; 16 at most
+    for wrong in (
+        {"action": "up", "node": "cloud2", "count": 2},
+        {"action": "reset", "count": 2},
+        {"action": "up", "count": 0},
+        {"action": "up", "count": 17},
+    ):
+        with pytest.raises(ValueError):
+            main.Decision(decider="simulator", **wrong)
+
+
 @pytest.mark.parametrize(
     "fields",
     [

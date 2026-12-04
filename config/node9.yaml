@@ -34,10 +34,32 @@ services:
     cpu_profiles:
       image-batch: 0.9822
     # the simulation-based decision maker: every 30 s, from the latest cluster state, OpenDC runs the scenarios
-    # (same workers, one more, one fewer) and the fewest workers that meet the goal are recommended; it only
+    # (same workers, one to three more, one fewer) and the fewest workers that meet the goal are recommended
+    # (none meets it: the one that comes closest, never a down; at least one idle worker in reserve); it only
     # records its recommendation (data/<run>/simulator/recommendations.jsonl), nothing is cordoned or uncordoned
     decide_seconds: 30
     # with the scale API named here, the up or down it recommends is sent there as an automated decision of the
     # decider "simulator", and dc-vitro applies it or refuses it by its rules (paused, cooling down after a change,
     # held after a manual one, the last worker); without it, the decision maker only recommends
     # decide_url: http://api:8000/api/scale
+    # what the decision maker aims for and how it looks ahead (the defaults, written out to tune them)
+    decision:
+      goal_seconds: 120  # a job meets the goal with its result within 120 s of its submission
+      goal_share: 0.95  # 95% of the jobs have to
+      plan_share: 0.97  # a scenario counts as meeting the goal at 97%: a margin for the forecast's errors
+      max_workers: 6
+      max_step_up: 3  # up, up+2, up+3: several workers at once when one is not enough
+      idle_reserve: 1  # one worker that takes jobs is kept idle, so a new job starts at once
+      down_after_seconds: 120  # the workers left must have kept up for 2 minutes before a down
+      forecast: trend  # the level and trend of the arrivals (Holt), flat for the first 2 minutes
+      # how far ahead: dynamic, as far as the situation needs, 2 to 10 minutes: under a load the workers do not
+      # keep up with, until the queue's waits pass 120 s (a short horizon sees a load that cannot last as one
+      # that meets the goal); with a queue they keep up with, until it drains; else 2 minutes
+      horizon: dynamic
+      min_forecast_minutes: 2
+      max_forecast_minutes: 10
+      forecast_minutes: 4  # with horizon: fixed
+      history_minutes: 10  # of arrivals the trend learns from
+      bin_seconds: 30
+      forecast_quantile: 0.8  # plan for a burst: 80% of the time no more jobs arrive than forecast
+      queue_order: fifo  # as Kubernetes starts pending pods; deadline only once the datacenter queues that way

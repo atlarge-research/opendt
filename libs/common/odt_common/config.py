@@ -4,7 +4,7 @@ control panel changes through Kafka (sys.config); plus the files of a workload."
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import (
@@ -169,6 +169,109 @@ class DcVitroConfig(Strict):
         return v
 
 
+class DecisionPolicy(Strict):
+    """What the simulation-based decision maker aims for, how far and how it looks ahead, and how
+    boldly it scales (simulator/decision.py); the defaults are node9's."""
+
+    goal_seconds: PositiveFloat = Field(
+        default=120,
+        description="A job meets the goal with its result within this time of its submission",
+    )
+    goal_share: float = Field(
+        default=0.95,
+        description="The share of the jobs that has to meet it (the adaptation goal)",
+        gt=0,
+        le=1,
+    )
+    plan_share: float = Field(
+        default=0.97,
+        description="The share a scenario has to reach to count as meeting the goal: a margin "
+        "over goal_share for what the forecast gets wrong",
+        gt=0,
+        le=1,
+    )
+    max_workers: int = Field(default=6, description="The workers the datacenter has", gt=0)
+    max_step_up: int = Field(
+        default=3,
+        description="Workers opened at once at most; each up scenario opens one more "
+        "(up, up+2, ...)",
+        gt=0,
+    )
+    idle_reserve: int = Field(
+        default=1,
+        description="Workers taking jobs kept without a job, so a new job starts at once: an up "
+        "to keep them, and no down that would leave fewer",
+        ge=0,
+    )
+    down_after_seconds: float = Field(
+        default=120,
+        description="How long the workers left must have kept up with the arriving jobs, at every "
+        "evaluation, before a down",
+        ge=0,
+    )
+    forecast: Literal["flat", "trend"] = Field(
+        default="trend",
+        description="flat: jobs keep arriving at the rate of the last 2 minutes; trend: the level "
+        "and trend of the arrivals per bin over history_minutes (Holt's smoothing), flat until it "
+        "has 4 bins",
+    )
+    horizon: Literal["fixed", "dynamic"] = Field(
+        default="dynamic",
+        description="fixed: jobs are forecast forecast_minutes ahead; dynamic: as far as the "
+        "situation needs, from min_ to max_forecast_minutes: under a load the workers do not keep "
+        "up with, until the queue's waits pass the goal (and a little after, so the scenario shows "
+        "it); with a queue they keep up with, until it drains; else the least",
+    )
+    forecast_minutes: PositiveFloat = Field(
+        default=4, description="How far ahead jobs are forecast, fixed (rounded to whole bins)"
+    )
+    min_forecast_minutes: PositiveFloat = Field(
+        default=2, description="The least a dynamic horizon looks ahead"
+    )
+    max_forecast_minutes: PositiveFloat = Field(
+        default=10, description="The most a dynamic horizon looks ahead"
+    )
+    history_minutes: PositiveFloat = Field(
+        default=10, description="The arrivals the trend learns from"
+    )
+    bin_seconds: PositiveFloat = Field(default=30, description="The bins arrivals are counted in")
+    forecast_quantile: float = Field(
+        default=0.8,
+        description="Jobs forecast: this quantile of a Poisson count with the expected number as "
+        "its mean, so a burst is planned for; 0.5: about the expected number",
+        gt=0,
+        lt=1,
+    )
+    trend_alpha: float = Field(
+        default=0.5,
+        description="Holt's smoothing of the level: the weight of the latest bin",
+        gt=0,
+        le=1,
+    )
+    trend_beta: float = Field(
+        default=0.3,
+        description="Holt's smoothing of the trend: the weight of the latest change",
+        ge=0,
+        le=1,
+    )
+    queue_order: Literal["fifo", "deadline"] = Field(
+        default="fifo",
+        description="The order the datacenter starts waiting jobs in, as the scenarios simulate "
+        "it: fifo, by submission (as Kubernetes does); deadline: a job that misses the goal "
+        "whenever it starts waits behind every job that can still meet it, the forecast ones too",
+    )
+
+    @model_validator(mode="after")
+    def check(self) -> "DecisionPolicy":
+        if self.plan_share < self.goal_share:
+            raise ValueError("plan_share is the goal's share or more: a margin, not a discount")
+        if min(self.forecast_minutes, self.min_forecast_minutes) * 60 < self.bin_seconds:
+            raise ValueError("forecast_minutes and min_forecast_minutes are a bin at least")
+        if self.min_forecast_minutes > self.max_forecast_minutes:
+            raise ValueError("min_forecast_minutes is max_forecast_minutes or less")
+        return self
+
+
 class SimulatorConfig(Strict):
     """Simulator service configuration."""
 
@@ -196,6 +299,10 @@ class SimulatorConfig(Strict):
         description="The scale API (e.g. http://api:8000/api/scale) that the decision maker's up "
         "and down recommendations are sent to, as automated decisions of the decider 'simulator' "
         "that the in-vitro datacenter applies or refuses by its rules; none: it only recommends",
+    )
+    decision: DecisionPolicy = Field(
+        default_factory=DecisionPolicy,
+        description="What the decision maker aims for, how it forecasts, and how boldly it scales",
     )
 
 

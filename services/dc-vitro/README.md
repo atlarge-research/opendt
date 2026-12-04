@@ -49,7 +49,7 @@ def make(config):
 | Request | What it does |
 |---------|--------------|
 | `GET /api/scale/observation` | What to decide from: the workers (Ready, cordoned, jobs), the latest cluster state, the automation's status |
-| `POST /api/scale` | A decision: `{"action": "down"\|"up"\|"reset", "decider": "<name>", "node": "<optional>", "reason": "<why>", "request_id": "<optional>"}`; `by` is `Automatic` unless it says `Manual` |
+| `POST /api/scale` | A decision: `{"action": "down"\|"up"\|"reset", "decider": "<name>", "node": "<optional>", "count": <optional, 1 to 16>, "reason": "<why>", "request_id": "<optional>"}`; `by` is `Automatic` unless it says `Manual`; `count` workers are changed one after the other, under one cooldown (1 with a `node`, and for a reset) |
 | `GET /api/scale/automation` | Whether automated decisions apply now, and if not, until when |
 | `PUT /api/scale/automation` | `{"enabled": false}` pauses automated decisions, `true` resumes them |
 | `GET /api/workers` | The workers now |

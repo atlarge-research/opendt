@@ -45,13 +45,15 @@ AUTOMATIC, MANUAL = "Automatic", "Manual"  # who made a decision, as the Decisio
 ACTIONS = ("down", "up", "reset")
 DECIDER = re.compile(r"[\w.:@/-]{1,64}")  # a decider's name, e.g. queue-policy, operator
 REMEMBERED = 256  # the request ids kept, to answer a retry with the decisions it already made
+MOST_AT_ONCE = 16  # the workers one decision changes at most
 
 
 @dataclass(frozen=True)
 class Intent:
     """A decision, as a decider makes it: what to do (down, up, or reset), on which worker (None: picked by the
-    rules), who made it (its name, and Automatic or Manual), why (its own reason, for the log), and a request id
-    (optional), the same for a retry."""
+    rules), how many workers (`count`, picked one after the other; one with a named worker or a reset), who made
+    it (its name, and Automatic or Manual), why (its own reason, for the log), and a request id (optional), the
+    same for a retry."""
 
     action: str
     decider: str
@@ -59,6 +61,7 @@ class Intent:
     node: str | None = None
     reason: str | None = None
     request_id: str | None = None
+    count: int = 1
 
     @classmethod
     def parse(cls, body: dict) -> "Intent":
@@ -81,6 +84,11 @@ class Intent:
             raise ValueError(f"{intent.node!r} is no node name")
         if intent.node is not None and intent.action == "reset":
             raise ValueError("reset takes no node: it uncordons every Ready but cordoned worker")
+        count = intent.count
+        if isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= MOST_AT_ONCE:
+            raise ValueError(f"count is a whole number of workers from 1 to {MOST_AT_ONCE}")
+        if count > 1 and (intent.node is not None or intent.action == "reset"):
+            raise ValueError("count is 1 with a named worker, and for a reset")
         for key, most in (("reason", 300), ("request_id", 128)):
             value = getattr(intent, key)
             if value is not None and (not isinstance(value, str) or len(value) > most):
@@ -216,9 +224,10 @@ class Executor:
             return self.status()
 
     def submit(self, intent: Intent) -> list[dict]:
-        """Apply a decision: the decisions it made, each with who made it and why (a reset, one per worker).
-        Refused by a rail, it is one decision with no node and the rail in `refused`. A request id answered
-        before gets the same answer, and nothing is applied again."""
+        """Apply a decision: the decisions it made, each with who made it and why (a reset, or a `count` of
+        more than one, one per worker; the rails see them as one change, with one cooldown after them). Refused
+        by a rail, it is one decision with no node and the rail in `refused`. A request id answered before gets
+        the same answer, and nothing is applied again."""
         with self.lock:
             if intent.request_id in self.answered:
                 return self.answered[intent.request_id]
@@ -230,9 +239,20 @@ class Executor:
             elif intent.action == "reset":
                 decisions = scale.reset(self.config, self.run, self.now)
             else:
-                decisions = [
-                    scale.decide(self.config, intent.action, intent.node, self.run, self.now)
-                ]
+                decisions = []
+                # one worker after the other, each picked from the cluster as the one before left it; no more
+                # once there is none to change, or one failed
+                while len(decisions) < intent.count:
+                    decided = scale.decide(
+                        self.config, intent.action, intent.node, self.run, self.now
+                    )
+                    decisions.append(decided)
+                    if decided["node"] is None or decided["error"]:
+                        break
+                    if self.config.dry_run and intent.count > 1:
+                        # nothing changed: the next poll would pick the same worker again
+                        decisions += self.dry_run_rest(intent, decided, intent.count - 1)
+                        break
             made = {
                 "by": intent.by,
                 "decider": intent.decider,
@@ -255,6 +275,29 @@ class Executor:
                     self.answered.popitem(last=False)
             self.save()
             return decisions
+
+    def dry_run_rest(self, intent: Intent, first: dict, more: int) -> list[dict]:
+        """In a dry run, the other workers a decision of a `count` would change, as the rules pick them: the
+        cluster the first one saw, with the workers picked so far already changed; each only logged."""
+        found = [Worker(**w) for w in first["workers"]]
+        made = []
+        for _ in range(more):
+            changed = {d["node"] for d in [first, *made]}
+            schedulable = intent.action == "up"
+            now_seen = [
+                replace(w, schedulable=schedulable) if w.name in changed else w for w in found
+            ]
+            worker, reason = scale.pick(now_seen, intent.action)
+            if worker is None:
+                break
+            action = scale.DIRECTIONS[intent.action]
+            logger.info(f"Dry run, scale {intent.action}: {action} {worker.name} ({reason})")
+            made.append(
+                scale.decision(
+                    self.config, intent.action, action, self.now, reason, worker, now_seen
+                )
+            )
+        return made
 
     def save(self) -> None:
         """The automation's status, where the API reads it; written aside first, so it is always whole."""

@@ -29,7 +29,7 @@ from odt_common.models.topology import (
 )
 from odt_common.utils import get_kafka_producer
 from odt_common.utils.kafka import send_message
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from api import carbon_query, data_dir, hosts, levers, power_query, prefabs, startup, twin
 from api.carbon_query import CarbonDataResponse
@@ -433,15 +433,23 @@ def control(change: levers.Control):
 class Decision(BaseModel):
     """A scale decision on the in-vitro datacenter, made by a decider: automatically (by default), or by the
     operator (Manual), overriding. One worker fewer (down) or more (up) taking jobs, the one named or the one the
-    rules pick, or every Ready but cordoned worker uncordoned (reset); the decider's name and reason, for the
-    Decisions log; a request id, the same for a retry, so it is never applied twice."""
+    rules pick, or every Ready but cordoned worker uncordoned (reset); `count` workers at once, picked one after
+    the other (one with a named worker, or for a reset), under one cooldown; the decider's name and reason, for
+    the Decisions log; a request id, the same for a retry, so it is never applied twice."""
 
     action: Literal["down", "up", "reset"]
+    count: int | None = Field(None, ge=1, le=16)  # none: one
     decider: str = Field(pattern=r"^[\w.:@/-]{1,64}$")
     by: Literal["Automatic", "Manual"] = "Automatic"
     node: str | None = Field(None, pattern=r"^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$")
     reason: str | None = Field(None, max_length=300)
     request_id: str | None = Field(None, max_length=128)
+
+    @model_validator(mode="after")
+    def one_with_a_node(self) -> "Decision":
+        if (self.count or 1) > 1 and (self.node or self.action == "reset"):
+            raise ValueError("count is 1 with a named worker, and for a reset")
+        return self
 
 
 class Automation(BaseModel):

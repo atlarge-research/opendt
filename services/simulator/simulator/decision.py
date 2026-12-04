@@ -1,24 +1,41 @@
 """The simulation-based decision maker: from one cluster state of the in-vitro datacenter, OpenDC simulates
-the next minutes with the workers that take jobs now (same), with one more (up) and with one fewer (down),
-and the fewest workers that still meet the adaptation goal are recommended. It only records what it
-recommends (recommendations.jsonl in the simulator's folder, and the log): nothing is applied.
+the next minutes with the workers that take jobs now (same), with one, two, ... more (up, up+2, ...) and with
+one fewer (down), and the fewest workers that still meet the adaptation goal are recommended. It records what
+it recommends (recommendations.jsonl in the simulator's folder, and the log); the simulator sends an up or a
+down to the scale API when it is told to. What it aims for and how it looks ahead is its policy
+(odt_common.config.DecisionPolicy).
 
-- The goal: at least GOAL_SHARE of the jobs have their result within GOAL_SECONDS of their submission, the
-  time they wait for a worker included. A job that takes longer misses it, done or not.
+- The goal: at least goal_share of the jobs have their result within goal_seconds of their submission, the
+  time they wait for a worker included. A job that takes longer misses it, done or not. A scenario meets it
+  when it reaches plan_share, a margin over goal_share for what the forecast gets wrong.
+- The recommendation: of the scenarios that meet the goal, the one with the fewest workers. When none does,
+  the one that comes closest (the highest share; of as close ones, the fewest workers), never a down: an
+  overloaded datacenter still gets the up that helps most. Either way, at least the workers busy now and
+  idle_reserve more, while there are workers to open: a job that arrives starts at once.
 - The scenarios start from the same state and get the same jobs: those running (for the time they are
-  estimated to still run), those waiting (in the order they were submitted), and those forecast to arrive.
-- up only below MAX_WORKERS workers and with a worker to open (ready, cordoned); down only while more than one
-  worker takes jobs and one of them has none, the one to close: the last worker that takes jobs never is.
+  estimated to still run), those waiting (in the policy's queue order), and those forecast to arrive.
+- up, up+2, ... up to max_step_up workers more, while there are workers to open (ready, cordoned) and below
+  max_workers. down only while more than one worker takes jobs and more than idle_reserve of them have none
+  (one of them is the one to close): the last worker that takes jobs never is.
 - down only while the workers left would keep up with the jobs arriving: their capacity, workers left /
   (run time + BETWEEN_JOBS), is at least the rate of the jobs submitted in the last ARRIVALS_WINDOW. A worker
   that has no job for a moment is not closed for that: the load has to have been that low over the window.
-- down only after a wait: the workers left have kept up at every evaluation for DOWN_AFTER. The wait starts
-  again when they do not, when the load rises (more jobs arrived in the window than by the evaluation
+- down only after a wait: the workers left have kept up at every evaluation for down_after_seconds. The wait
+  starts again when they do not, when the load rises (more jobs arrived in the window than by the evaluation
   before), when the number of workers taking jobs changes (after a down from 4 to 3, the one from 3 to 2
   waits its own time), and without data (an evaluation missed, or no run time for a kind of job). Only a
   down waits.
-- The forecast: the jobs submitted in the last ARRIVALS_WINDOW give the arrival rate; for the next FORECAST,
-  jobs arrive at that rate, evenly spaced.
+- The horizon: with `horizon: dynamic`, as far ahead as the situation needs (min_ to max_forecast_minutes).
+  Under a load the workers taking jobs do not keep up with, the queue's waits grow: until they pass the goal,
+  and a quarter of that time and a bin more, so that the scenario shows it; a short horizon would see a load
+  that cannot last as one that meets the goal. With a queue they keep up with: until it drains. Else the
+  least. The load: the jobs expected over the least horizon, each holding a worker for its run time and
+  BETWEEN_JOBS. With `horizon: fixed`, forecast_minutes.
+- The forecast, per kind of job, for the horizon, in bins of bin_seconds: flat, the rate of the
+  jobs submitted in the last ARRIVALS_WINDOW; trend, the level and trend of the arrivals per bin over
+  history_minutes (Holt's double exponential smoothing), flat until 4 bins have been seen. The expected
+  number is planned for at forecast_quantile of a Poisson count with that mean, since jobs come in bursts,
+  not evenly, and a burst is what makes them wait; they arrive spread as expected (evenly, for flat).
 - A job's run time: the median of the last RUN_TIMES completed jobs of its kind. For a running job: of those
   that ran at least as long as it has so far, less that time, so a job that has outrun the median is not
   taken for done.
@@ -39,22 +56,21 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pandas as pd
+from odt_common.config import DecisionPolicy
 from odt_common.models import Fragment, Task, Topology
 from odt_common.odc_runner import OpenDCRunner
 
 logger = logging.getLogger(__name__)
 
-GOAL_SECONDS = 120  # a job meets the goal with its result within this time of its submission
-GOAL_SHARE = 0.95  # the share of the jobs that has to
-MAX_WORKERS = 6  # the workers the datacenter has
-ARRIVALS_WINDOW = timedelta(minutes=2)  # the jobs submitted within it give the arrival rate
-FORECAST = timedelta(minutes=2)  # how far ahead jobs are forecast, at that rate
+GOAL_SECONDS = DecisionPolicy().goal_seconds  # the goal's time, unless a policy says otherwise
+ARRIVALS_WINDOW = timedelta(
+    minutes=2
+)  # the jobs submitted within it give the arrival rate (flat, down)
+MIN_BINS = 4  # the bins of arrivals the trend needs; with fewer, the forecast is flat
 RUN_TIMES = 20  # the completed jobs of a kind whose run times estimate a job's
 STATE_MAX_AGE = timedelta(seconds=30)  # an older cluster state is not decided from
 LEAST_REMAINING = 1.0  # seconds a running job still runs when it has outrun every completed one
 BETWEEN_JOBS = 3.0  # seconds from a job's end to the start of the next one on its worker (on node9)
-# how long the workers left must have kept up with the arriving jobs, at every evaluation, for a down
-DOWN_AFTER = timedelta(minutes=2)
 
 
 @dataclass(frozen=True)
@@ -83,13 +99,84 @@ def remaining(elapsed: float, run_times: list[float]) -> float:
     return max(statistics.median(longer) - elapsed if longer else 0.0, LEAST_REMAINING)
 
 
-def forecast(submitted: int) -> list[float]:
-    """When the jobs of the next FORECAST arrive [s from the decision], after `submitted` jobs in the last
-    ARRIVALS_WINDOW: at that rate, evenly spaced."""
-    if not submitted:
+def poisson_quantile(mean: float, quantile: float) -> int:
+    """The fewest jobs n with P(N <= n) >= `quantile` for a Poisson count N of this mean: 0.5 gives about the
+    mean (exactly it, for a whole mean), a higher quantile room for a burst."""
+    if mean <= 0:
+        return 0
+    if mean > 500:  # exp(-mean) underflows; the normal approximation is close there
+        return math.ceil(mean + statistics.NormalDist().inv_cdf(quantile) * math.sqrt(mean))
+    n, p = 0, math.exp(-mean)
+    cdf = p
+    while cdf < quantile:
+        n += 1
+        p *= mean / n
+        cdf += p
+    return n
+
+
+def trend(counts: list[int], bins: int, alpha: float, beta: float) -> list[float]:
+    """The jobs expected in each of the next `bins` bins, from the jobs per bin so far (oldest first): Holt's
+    double exponential smoothing, its level following the counts by `alpha`, its trend the level's changes
+    by `beta`; never fewer than none."""
+    level, slope = float(counts[0]), 0.0
+    for count in counts[1:]:
+        last = level
+        level = alpha * count + (1 - alpha) * (level + slope)
+        slope = beta * (level - last) + (1 - beta) * slope
+    return [max(level + slope * ahead, 0.0) for ahead in range(1, bins + 1)]
+
+
+def binned(times: list[datetime], now: datetime, width: timedelta, bins: int) -> list[int]:
+    """The jobs submitted at `times` per bin of `width`, the last `bins` bins up to `now`, oldest first."""
+    counts = [0] * bins
+    for time in times:
+        index = bins - 1 - int((now - time) / width)
+        if time <= now and 0 <= index < bins:
+            counts[index] += 1
+    return counts
+
+
+def forecast(expected: list[float], width: float, quantile: float = 0.5) -> list[float]:
+    """When the jobs forecast arrive [s from the decision]: `expected` jobs in each bin of `width` seconds
+    ahead, planned for at `quantile` of their Poisson count, each arriving when that many are expected by
+    then (evenly spaced within a bin). 0.5, with as many jobs in each bin, gives the old flat forecast: 8
+    jobs in 2 minutes arrive every 15 s, from 15 s on."""
+    total = sum(expected)
+    jobs = poisson_quantile(total, quantile)
+    if not jobs:
         return []
-    gap = ARRIVALS_WINDOW.total_seconds() / submitted
-    return [gap * n for n in range(1, int(FORECAST.total_seconds() / gap + 1e-9) + 1)]
+    scale, times, before = jobs / total, [], 0.0
+    for index, count in enumerate(expected):
+        count *= scale
+        while count > 0 and len(times) < jobs and len(times) + 1 <= before + count + 1e-9:
+            times.append(round(width * (index + (len(times) + 1 - before) / count), 6))
+        before += count
+    return times + [width * len(expected)] * (jobs - len(times))  # what rounding left, at the end
+
+
+def horizon(
+    load: float, workers: int, backlog: float, goal: float, least: float, most: float, width: float
+) -> tuple[float, str]:
+    """How far ahead to look [s], and why: `load`, the workers the arriving jobs keep busy; `backlog`, the
+    worker-seconds of the jobs waiting now. Under a load the `workers` do not keep up with, the waits grow by
+    (load - workers) / workers a second, from the wait the queue makes now: until they pass the `goal`, and a
+    quarter of that and a bin (`width`) more, so that the jobs that miss it are part of the scenarios. With a
+    queue they keep up with, until it drains. Else the `least`. Never beyond the `most`."""
+    if workers <= 0:
+        return most, "no worker takes jobs"
+    wait = backlog / workers
+    if load >= workers:
+        growth = (load - workers) / workers
+        until = max(goal - wait, 0.0) / growth if growth > 0 else math.inf
+        ahead = 1.25 * until + width
+        why = f"load {load:.2f} on {workers} workers: waits pass {goal:g} s in {until:.0f} s"
+    elif backlog > 0:
+        ahead = backlog / (workers - load)
+        why = f"load {load:.2f} on {workers} workers: the queue drains in {ahead:.0f} s"
+    else:
+        ahead, why = least, f"load {load:.2f} on {workers} workers, no queue"
+    return min(max(ahead, least), most), why
 
 
 def needed(arrivals: dict[str, int], run_times: dict[str, float]) -> float:
@@ -100,30 +187,62 @@ def needed(arrivals: dict[str, int], run_times: dict[str, float]) -> float:
     return sum(n / window * (run_times[k] + BETWEEN_JOBS) for k, n in arrivals.items())
 
 
-def share(turnarounds: list[float]) -> float:
-    """The share of the jobs with their result within GOAL_SECONDS of their submission; without jobs, all."""
+def share(turnarounds: list[float], goal_seconds: float = GOAL_SECONDS) -> float:
+    """The share of the jobs with their result within `goal_seconds` of their submission; without jobs, all."""
     return (
-        sum(time < GOAL_SECONDS for time in turnarounds) / len(turnarounds) if turnarounds else 1.0
+        sum(time < goal_seconds for time in turnarounds) / len(turnarounds) if turnarounds else 1.0
     )
 
 
-def recommend(scenarios: list[dict]) -> tuple[str | None, str]:
-    """The scenario with the fewest workers that meets the goal, and why; None when none meets it."""
+def label(scenario: dict) -> str:
+    """A scenario as the reasons name it: down, same, up, up+2, ..."""
+    step = scenario.get("step", 1)
+    return scenario["action"] + (f"+{step}" if scenario["action"] == "up" and step > 1 else "")
+
+
+def recommend(
+    scenarios: list[dict], policy: DecisionPolicy | None = None, floor: int = 0
+) -> tuple[dict | None, str]:
+    """The scenario to take, and why: the one with the fewest workers that meets the goal; when none does,
+    the one that comes closest (the highest share, of as close ones the fewest workers), never a down. Then
+    at least `floor` workers (the busy ones and the reserve), as near it as the scenarios go. None without
+    scenarios."""
+    policy = policy or DecisionPolicy()
+    if not scenarios:
+        return None, "no scenario"
     shares = ", ".join(
-        f"{s['action']} ({s['workers']} worker{'' if s['workers'] == 1 else 's'}) {s['share']:.0%}"
+        f"{label(s)} ({s['workers']} worker{'' if s['workers'] == 1 else 's'}) {s['share']:.0%}"
         for s in scenarios
     )
-    goal = f"{GOAL_SHARE:.0%} of the jobs within {GOAL_SECONDS} s"
+    goal = f"{policy.goal_share:.0%} of the jobs within {policy.goal_seconds:g} s"
+    if policy.plan_share > policy.goal_share:
+        goal += f", planned for {policy.plan_share:.0%}"
     meeting = [s for s in scenarios if s["meets"]]
-    if not meeting:
-        return None, f"no scenario meets the goal of {goal}: {shares}"
-    best = min(meeting, key=lambda s: s["workers"])["action"]
-    return best, f"{best} has the fewest workers that meet the goal of {goal}: {shares}"
+    if meeting:
+        best = min(meeting, key=lambda s: s["workers"])
+        reason = f"{label(best)} has the fewest workers that meet the goal of {goal}: {shares}"
+    else:
+        closer = [s for s in scenarios if s["action"] != "down"] or scenarios
+        top = max(s["share"] for s in closer)
+        best = min((s for s in closer if s["share"] == top), key=lambda s: s["workers"])
+        reason = f"no scenario meets the goal of {goal}, {label(best)} comes closest: {shares}"
+    if best["workers"] < floor:
+        # as many workers as the reserve asks for, or as many as there are
+        above = [s for s in scenarios if s["workers"] >= floor]
+        reserve = min(above, key=lambda s: s["workers"]) if above else None
+        reserve = reserve or max(scenarios, key=lambda s: s["workers"])
+        if reserve["workers"] > best["workers"]:
+            idle = policy.idle_reserve
+            best = reserve
+            reason += (
+                f"; {label(best)} keeps {idle} worker{'' if idle == 1 else 's'} idle in reserve"
+            )
+    return best, reason
 
 
 class DecisionMaker:
     """Follows the cluster states and the completed jobs; every `seconds`, from the latest state, simulates
-    the scenarios and records what it recommends."""
+    the scenarios and records what it recommends, by its `policy`."""
 
     def __init__(
         self,
@@ -132,16 +251,24 @@ class DecisionMaker:
         seconds: float,
         cpu_profiles: dict[str, float] | None = None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        policy: DecisionPolicy | None = None,
     ):
         self.runner, self.folder, self.every = runner, folder, timedelta(seconds=seconds)
         self.cpu_profiles, self.now = cpu_profiles or {}, now
+        self.policy = policy or DecisionPolicy()
         self.submitted: dict[str, datetime] = {}  # the jobs seen, by name: when each was submitted
         self.run_times: dict[str, deque[float]] = defaultdict(lambda: deque(maxlen=RUN_TIMES))
         self.asked: dict[str, tuple[int, int]] = {}  # what a job of a kind asks: CPUs, memory [MB]
         self.decided: datetime | None = None  # the state of the last evaluation
+        self.since: datetime | None = None  # the first state: arrivals before it are not all seen
         # the wait before a down: since when the workers left have kept up with the arriving jobs at every
         # evaluation, the last of these evaluations, the jobs that had arrived by it, the workers taking jobs
         self.keeping_up: tuple[datetime, datetime, dict[str, int], int] | None = None
+
+    @property
+    def remembered(self) -> timedelta:
+        """How long a submission is kept: for the arrival rate, and for the trend."""
+        return max(ARRIVALS_WINDOW, timedelta(minutes=self.policy.history_minutes))
 
     def completed(self, name: str, submitted: datetime, seconds: float) -> None:
         """A job that is done: its run time joins its kind's, its submission the arrivals."""
@@ -166,7 +293,8 @@ class DecisionMaker:
         except (KeyError, TypeError, ValueError, AttributeError):
             logger.warning("A cluster state the decision maker cannot read", exc_info=True)
             return None
-        earliest = now - ARRIVALS_WINDOW
+        self.since = self.since or now
+        earliest = now - self.remembered
         self.submitted = {name: time for name, time in self.submitted.items() if time > earliest}
         if self.decided and now - self.decided < self.every:
             return None
@@ -199,19 +327,41 @@ class DecisionMaker:
         self.keeping_up = (since, now, arrivals, workers)
         return now - since
 
+    def expected(
+        self, kind_: str, recent: int, now: datetime, ahead: int
+    ) -> tuple[list[float], str]:
+        """The jobs of a kind expected in each of the `ahead` bins, and how: by the trend of its arrivals per
+        bin over the history, once MIN_BINS bins have been seen since the first state; else flat, at the rate
+        of the `recent` jobs submitted in the last ARRIVALS_WINDOW."""
+        policy = self.policy
+        width = timedelta(seconds=policy.bin_seconds)
+        seen = min(
+            int(timedelta(minutes=policy.history_minutes) / width), int((now - self.since) / width)
+        )
+        if policy.forecast == "trend" and seen >= MIN_BINS:
+            times = [time for name, time in self.submitted.items() if kind(name) == kind_]
+            counts = binned(times, now, width, seen)
+            return trend(counts, ahead, policy.trend_alpha, policy.trend_beta), "trend"
+        rate = recent / ARRIVALS_WINDOW.total_seconds()
+        return [rate * policy.bin_seconds] * ahead, "flat"
+
     def evaluate(
         self, state: dict, now: datetime, topology: Topology, scheduler: str | None
     ) -> dict:
         """What the scenarios of one cluster state come to: per scenario its workers, its jobs and the share
         of them within the goal; the recommended one and the reason."""
+        policy = self.policy
         workers = state.get("workers", [])
         taking = [w["node_name"] for w in workers if w["ready"] and w["schedulable"]]
         spare = [w["node_name"] for w in workers if w["ready"] and not w["schedulable"]]
         waiting, running = state["jobs"].get("queued", []), state["jobs"].get("active", [])
         busy = {job.get("node_name") for job in waiting + running}
+        # the jobs of each kind seen over the history, counted over the last ARRIVALS_WINDOW
+        window = now - ARRIVALS_WINDOW
         arrivals = dict.fromkeys(sorted({kind(name) for name in self.submitted}), 0)
-        for name in self.submitted:
-            arrivals[kind(name)] += 1
+        for name, time in self.submitted.items():
+            arrivals[kind(name)] += time > window
+        arrivals = {k: n for k, n in arrivals.items() if n or policy.forecast == "trend"}
         record = {
             "time": state["timestamp"],
             "workers_taking_jobs": len(taking),
@@ -240,27 +390,70 @@ class DecisionMaker:
             times = list(self.run_times[kind(job["job_name"])])
             jobs.append(here(job, remaining(elapsed, times), job.get("node_name") or ""))
         jobs += [here(job, median[kind(job["job_name"])]) for job in waiting]
-        coming = [
-            Job(f"forecast-{k}-{n}", k, time, median[k], *self.asked.get(k, (1, 1)))
-            for k, count in arrivals.items()
-            for n, time in enumerate(forecast(count), 1)
-        ]
+        width = policy.bin_seconds
+        bins = {
+            mode: max(1, round(minutes * 60 / width))
+            for mode, minutes in (
+                ("fixed", policy.forecast_minutes),
+                ("least", policy.min_forecast_minutes),
+                ("most", policy.max_forecast_minutes),
+            )
+        }
+        ahead = bins["fixed"] if policy.horizon == "fixed" else bins["most"]
+        per_kind, methods = {}, set()
+        for k, recent in arrivals.items():
+            per_kind[k], method = self.expected(k, recent, now, ahead)
+            methods.add(method)
+        # the workers the jobs expected over the least horizon keep busy, and the work queued now
+        load = sum(
+            sum(per_bin[: bins["least"]]) / (bins["least"] * width) * (median[k] + BETWEEN_JOBS)
+            for k, per_bin in per_kind.items()
+        )
+        backlog = sum(median[kind(job["job_name"])] + BETWEEN_JOBS for job in waiting)
+        if policy.horizon == "dynamic":
+            seconds, why = horizon(
+                load,
+                len(taking),
+                backlog,
+                policy.goal_seconds,
+                bins["least"] * width,
+                bins["most"] * width,
+                width,
+            )
+            ahead = math.ceil(seconds / width - 1e-9)
+        else:
+            why = "fixed"
+        coming, expected = [], {}
+        for k, per_bin in per_kind.items():
+            per_bin = per_bin[:ahead]
+            expected[k] = round(sum(per_bin), 2)
+            arriving = forecast(per_bin, policy.bin_seconds, policy.forecast_quantile)
+            coming += [
+                Job(f"forecast-{k}-{n}", k, time, median[k], *self.asked.get(k, (1, 1)))
+                for n, time in enumerate(arriving, 1)
+            ]
         jobs += coming
 
-        scenarios = [("same", taking)]
-        if len(taking) < MAX_WORKERS and spare:
-            # the one to open: without a job still on it, if there is such a worker
-            scenarios.append(("up", [*taking, min(spare, key=lambda name: (name in busy, name))]))
         idle = [name for name in taking if name not in busy]
+        # the workers to keep: the busy ones and the reserve, of as many as the datacenter has
+        floor = min(len(taking) - len(idle) + policy.idle_reserve, policy.max_workers)
+        scenarios = [("same", 0, taking)]
+        # the ones to open first: without a job still on them, if there are such workers
+        openable = sorted(spare, key=lambda name: (name in busy, name))
+        most = min(policy.max_step_up, len(openable), policy.max_workers - len(taking))
+        scenarios += [("up", step, [*taking, *openable[:step]]) for step in range(1, most + 1)]
         # a worker without a job now is not closed for that alone: the workers left have to keep up with the
-        # jobs that arrived over the last ARRIVALS_WINDOW, and to have done so at every evaluation for DOWN_AFTER
+        # jobs that arrived over the last ARRIVALS_WINDOW, to have done so at every evaluation for
+        # down_after_seconds, and to leave the reserve idle
         fits = len(taking) > 1 and need <= len(taking) - 1
         waited = self.kept_up(now, fits, arrivals, len(taking))
-        if idle and fits and waited >= DOWN_AFTER:
-            scenarios.insert(0, ("down", [name for name in taking if name != idle[0]]))
+        down_after = timedelta(seconds=policy.down_after_seconds)
+        if len(idle) > policy.idle_reserve and fits and waited >= down_after:
+            scenarios.insert(0, ("down", 1, [name for name in taking if name != idle[0]]))
+        named = [(label({"action": a, "step": s}), names) for a, s, names in scenarios]
         with ThreadPoolExecutor() as pool:
             results = list(
-                pool.map(lambda s: self.turnarounds(*s, jobs, now, topology, scheduler), scenarios)
+                pool.map(lambda s: self.turnarounds(*s, jobs, now, topology, scheduler), named)
             )
         if any(result is None for result in results):
             reason = "OpenDC failed on a scenario"
@@ -268,22 +461,35 @@ class DecisionMaker:
         outcome = [
             {
                 "action": action,
+                "step": step,
                 "workers": len(names),
                 "jobs": len(times),
-                "within_goal": sum(time < GOAL_SECONDS for time in times),
-                "share": round(share(times), 4),
-                "meets": share(times) >= GOAL_SHARE,
+                "within_goal": sum(time < policy.goal_seconds for time in times),
+                "share": round(share(times, policy.goal_seconds), 4),
+                "meets": share(times, policy.goal_seconds) >= policy.plan_share,
             }
-            for (action, names), times in zip(scenarios, results, strict=True)
+            for (action, step, names), times in zip(scenarios, results, strict=True)
         ]
-        recommended, reason = recommend(outcome)
+        best, reason = recommend(outcome, policy, floor)
         return record | {
             "jobs_forecast": len(coming),
+            "forecast": {
+                "method": "trend" if "trend" in methods else "flat",
+                "expected_jobs": expected,
+                "horizon_s": round(ahead * width),
+                "horizon_why": why,
+                "load_workers": round(load, 2),
+                "quantile": policy.forecast_quantile,
+            },
             "run_time_s": median,
             "workers_needed": round(need, 2),
+            "workers_floor": floor,
             "kept_up_s": round(waited.total_seconds()),
+            "queue_order": policy.queue_order,
             "scenarios": outcome,
-            "recommended": recommended,
+            "recommended": best and best["action"],
+            "recommended_step": best and best["step"],
+            "recommended_workers": best and best["workers"],
             "reason": reason,
         }
 
@@ -298,14 +504,30 @@ class DecisionMaker:
     ) -> list[float] | None:
         """How long each job takes from its submission to its result [s] with these workers, by OpenDC
         (in FOLDER/decision/<action>/); None if OpenDC fails. A job that runs on another worker (a
-        cordoned one, where it finishes) takes no place: it is done after the time it still runs."""
+        cordoned one, where it finishes) takes no place: it is done after the time it still runs. In the
+        deadline queue order, a waiting job that misses the goal whenever it starts is queued after the last
+        job that arrives, so every job that can still meet the goal starts before it."""
         away = [job for job in jobs if job.worker is not None and job.worker not in workers]
         times = [job.seconds - job.submitted for job in away]
+        late = set()
+        if self.policy.queue_order == "deadline":
+            goal = self.policy.goal_seconds
+            late = {
+                job.name
+                for job in jobs
+                if job.worker is None and job.submitted < 0 and job.seconds - job.submitted >= goal
+            }
+        last = max((max(job.submitted, 0.0) for job in jobs), default=0.0)
+
+        def queued(job: Job) -> float:
+            """When the job joins OpenDC's queue [s from the decision]."""
+            return last if job.name in late else max(job.submitted, 0.0)
+
         # the order OpenDC places them in: the running ones, the waiting ones by their submission, then
-        # the forecast ones as they arrive
+        # the forecast ones as they arrive (and the late ones last, in the deadline order)
         simulated = sorted(
             (job for job in jobs if job not in away),
-            key=lambda job: (job.worker is None, max(job.submitted, 0.0), job.submitted),
+            key=lambda job: (job.worker is None, job.name in late, queued(job), job.submitted),
         )
         if not simulated:
             return times
@@ -321,7 +543,7 @@ class DecisionMaker:
         tasks = []
         for id, job in enumerate(simulated, 1):
             # a millisecond apart, so that jobs of the same moment keep their order
-            start = now + timedelta(seconds=max(job.submitted, 0.0), milliseconds=id)
+            start = now + timedelta(seconds=queued(job), milliseconds=id)
             # it holds its worker BETWEEN_JOBS longer than it runs: the next job starts that much later
             duration = round((job.seconds + BETWEEN_JOBS) * 1000)
             usage = self.cpu_profiles.get(job.kind, job.cpus) / job.cpus * speed
@@ -347,10 +569,12 @@ class DecisionMaker:
         )[0]:
             return None
         table = pd.read_parquet(next(run_dir.glob("output/now/raw-output/0/seed=0/task.parquet")))
-        last = table.drop_duplicates("task_id", keep="last").set_index("task_id")
+        last_rows = table.drop_duplicates("task_id", keep="last").set_index("task_id")
         for id, job in enumerate(simulated, 1):
-            done = float(last["finish_time"].get(id, math.nan) - last["submission_time"].get(id, 0))
-            waited = max(job.submitted, 0.0) - job.submitted  # before the decision
+            done = float(
+                last_rows["finish_time"].get(id, math.nan) - last_rows["submission_time"].get(id, 0)
+            )
+            waited = queued(job) - job.submitted  # before it joined OpenDC's queue
             # its result is ready when it ends, BETWEEN_JOBS before its worker is free: no part of its time
             times.append(waited + done / 1000 - BETWEEN_JOBS if math.isfinite(done) else math.inf)
         return times

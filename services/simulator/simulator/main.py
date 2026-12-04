@@ -11,7 +11,7 @@ from typing import Any
 
 from kafka import TopicPartition
 from odt_common import ResultCache, TaskAccumulator, load_config_from_env
-from odt_common.config import SCHEDULER, DynamicConfigEvent
+from odt_common.config import SCHEDULER, DecisionPolicy, DynamicConfigEvent
 from odt_common.models import Fragment, Task, Topology, TopologySnapshot
 from odt_common.odc_runner import OpenDCRunner
 from odt_common.utils import get_kafka_bootstrap_servers, get_kafka_consumer
@@ -60,6 +60,7 @@ class SimulationService:
         status_topic: str | None = None,
         decide_seconds: float | None = None,
         decide_url: str | None = None,
+        decision_policy: DecisionPolicy | None = None,
     ):
         """Initialize the simulation service."""
         self.cpu_profiles = cpu_profiles or {}
@@ -106,7 +107,11 @@ class SimulationService:
         # the decision maker, when it is on: OpenDC on scenarios of the cluster states (decision.py)
         self.decision = (
             DecisionMaker(
-                self.opendc_runner, self.output_base_dir, decide_seconds, self.cpu_profiles
+                self.opendc_runner,
+                self.output_base_dir,
+                decide_seconds,
+                self.cpu_profiles,
+                policy=decision_policy,
             )
             if len(topics) > 1
             else None
@@ -222,11 +227,14 @@ class SimulationService:
 
     def _apply(self, record: dict[str, Any]) -> None:
         """Send the up or down an evaluation recommends to the scale API, as an automated decision of the
-        decider "simulator": the in-vitro datacenter picks the worker, and applies it or refuses it by
-        its rules (paused, cooling down, held after a manual change, the last worker). A same or a none
-        is no decision. An API that fails or is not there is logged: the simulator goes on."""
+        decider "simulator": the in-vitro datacenter picks the workers, and applies it or refuses it by
+        its rules (paused, cooling down, held after a manual change, the last worker). An up+2 or more
+        opens that many workers at once (`count`), under one cooldown. A same or a none is no decision.
+        An API that fails or is not there is logged: the simulator goes on."""
         action = record["recommended"]
         body = {"action": action, "decider": "simulator", "reason": record["reason"][:300]}
+        if (record.get("recommended_step") or 1) > 1:
+            body["count"] = record["recommended_step"]
         body["request_id"] = f"simulator-{record['time']}"  # a retry would not be applied twice
         request = urllib.request.Request(self.decide_url, json.dumps(body).encode(), method="POST")
         request.add_header("Content-Type", "application/json")
@@ -313,6 +321,7 @@ def main():
     cpu_profiles = config.services.simulator.cpu_profiles
     decide_seconds = config.services.simulator.decide_seconds
     decide_url = config.services.simulator.decide_url
+    decision_policy = config.services.simulator.decision
     run_output_dir = Path(os.getenv("DATA_DIR", "/app/data"))
 
     logger.info(f"Kafka bootstrap servers: {get_kafka_bootstrap_servers()}")
@@ -326,6 +335,8 @@ def main():
     logger.info(
         f"Decision maker: {f'every {decide_seconds:g} s, {applies}' if decide_seconds else 'off'}"
     )
+    if decide_seconds:
+        logger.info(f"Decision policy: {decision_policy.model_dump()}")
     logger.info(f"Data directory: {run_output_dir}")
 
     run_id = os.getenv("RUN_ID")
@@ -352,6 +363,7 @@ def main():
         status_topic=config.kafka.topics["status"].name,
         decide_seconds=decide_seconds,
         decide_url=decide_url,
+        decision_policy=decision_policy,
     )
     service.run()
 

@@ -220,6 +220,12 @@ def test_a_decider_is_loaded_from_the_configuration(monkeypatch):
         {"action": "reset", "decider": "x", "node": "cloud1"},
         {"action": "down", "decider": "x", "reason": "x" * 301},
         {"action": "down", "decider": "x", "extra": 1},
+        {"action": "up", "decider": "x", "count": 0},
+        {"action": "up", "decider": "x", "count": 17},
+        {"action": "up", "decider": "x", "count": "2"},
+        {"action": "up", "decider": "x", "count": True},
+        {"action": "up", "decider": "x", "count": 2, "node": "cloud2"},  # one named worker
+        {"action": "reset", "decider": "x", "count": 2},
         [],
     ],
 )
@@ -277,3 +283,28 @@ def test_the_http_interface_says_why_kubectl_failed(tmp_path):
     assert status == 502 and "Forbidden" in body["detail"]
     [failed] = recorded(tmp_path)  # a failure is recorded too
     assert (failed["node"], failed["error"]) == ("cloud0", "Error from server (Forbidden)")
+
+
+def test_one_decision_opens_several_workers_under_one_cooldown(tmp_path):
+    """count: the workers picked one after the other, each from the cluster as the one before left it; one
+    cooldown after all of them; as many as there are to open."""
+    kubectl, clock = fake(node("cloud2", cordoned=True), node("cloud3", cordoned=True)), Clock()
+    config = DcVitroConfig(dry_run=False, cooldown_seconds=60)
+    executor = Executor(config, tmp_path, None, kubectl, clock)
+    made = executor.submit(auto("up", count=2, reason="up+2 comes closest"))
+    assert [d["node"] for d in made] == ["cloud2", "cloud3"]
+    assert kubectl.changes() == ["uncordon cloud2", "uncordon cloud3"]
+    assert [e["cause"] for e in recorded(tmp_path)] == ["up+2 comes closest"] * 2
+    assert executor.waiting().startswith("cooling down")
+    clock.advance(seconds=61)
+    # two asked, none left to open: the one decision says so, and nothing changed
+    [none] = executor.submit(auto("up", count=2))
+    assert none["node"] is None and none["reason"] == "no worker that is ready is cordoned"
+
+
+def test_a_dry_run_of_several_workers_picks_each_once(tmp_path):
+    kubectl = fake(node("cloud2", cordoned=True), node("cloud3", cordoned=True))
+    executor = Executor(DcVitroConfig(), tmp_path, None, kubectl, Clock())
+    made = executor.submit(auto("up", count=3))  # two to open
+    assert [(d["node"], d["executed"]) for d in made] == [("cloud2", False), ("cloud3", False)]
+    assert kubectl.changes() == []
