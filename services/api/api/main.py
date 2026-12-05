@@ -31,7 +31,19 @@ from odt_common.utils import get_kafka_producer
 from odt_common.utils.kafka import send_message
 from pydantic import BaseModel, Field, model_validator
 
-from api import carbon_query, data_dir, hosts, levers, power_query, prefabs, startup, twin
+from api import (
+    carbon_query,
+    data_dir,
+    decider,
+    goal,
+    hosts,
+    levers,
+    power_query,
+    prefabs,
+    startup,
+    twin,
+    usage,
+)
 from api.carbon_query import CarbonDataResponse
 from api.power_query import PowerDataResponse
 
@@ -289,6 +301,156 @@ def get_datacenter(
     return Response(f'{{"data": {data}}}', media_type="application/json")
 
 
+def utc(time: datetime | None) -> pd.Timestamp | None:
+    """A time of a query as UTC; one without a zone is taken for UTC."""
+    if time is None:
+        return None
+    stamp = pd.Timestamp(time)
+    return stamp.tz_localize("UTC") if stamp.tzinfo is None else stamp.tz_convert("UTC")
+
+
+def thinned(table: pd.DataFrame, points: int) -> pd.DataFrame:
+    """About `points` rows, every so many counted from the latest, so the latest is always one."""
+    return table.iloc[:: -max(1, len(table) // points)][::-1]
+
+
+def policy():
+    """What the decision maker aims for: the adaptation goal, as configured for the simulator."""
+    return app.state.config.services.simulator.decision
+
+
+@app.get("/api/goal")
+def get_goal(
+    minutes: Annotated[int, Query(ge=1, le=1440, description="The periods' width [min]")] = 1,
+    recent: Annotated[
+        float, Query(gt=0, le=1440, description="The recent shares' window [min]")
+    ] = 10,
+    start: datetime | None = None,
+    end: datetime | None = None,
+):
+    """How the in-vitro datacenter meets the adaptation goal (goal_share of the jobs with their result within
+    goal_seconds of their submission), from the jobs dc-vitro saw finish (vitro/tasks.jsonl) and those not done yet
+    but already late (vitro/unfinished.json), which missed it all the same. `summary`: over every job so far and
+    over the last `recent` minutes, the jobs, those finished and late not done yet, the share within the goal and
+    whether it meets the goal, the turnarounds (median, p95, longest) and the mean wait; the jobs not done now. `data`: per period of `minutes` from `start` to
+    `end`, by the jobs' completion, the jobs and the share within the goal in the period, over the last `recent`
+    minutes, and so far; the median and p95 turnaround, the mean wait, and the goal's share. No jobs for a replayed
+    workload."""
+    goal_policy = policy()
+    table = goal.jobs(run_dir(), goal_policy.goal_seconds)
+    pending = len(goal.unfinished(run_dir(), goal_policy.goal_seconds))
+    summary = goal.summary(table, goal_policy, pd.Timestamp.now(tz="UTC"), recent, pending)
+    rows = goal.periods(table, goal_policy, minutes, recent, utc(start), utc(end))
+    data = rows.to_json(orient="records", date_format="iso")
+    return Response(
+        f'{{"summary": {json.dumps(summary)}, "data": {data}}}', media_type="application/json"
+    )
+
+
+@app.get("/api/goal/jobs")
+def get_goal_jobs(
+    start: datetime | None = None,
+    end: datetime | None = None,
+    points: Annotated[int, Query(gt=0, description="The latest jobs at most")] = 2000,
+):
+    """Each job the goal counts from `start` to `end`, the latest `points`: a finished one at its completion, with its
+    name and how it ended, its wait, run time, and turnaround [s]; a late one not done yet at the latest cluster
+    state, with its age so far as `late_s` (Waiting or Running); whether it met the goal, and the goal's time, for
+    its line."""
+    goal_seconds = policy().goal_seconds
+    table = goal.jobs(run_dir(), goal_seconds).set_index("timestamp")[utc(start) : utc(end)]
+    table = table.tail(points).reset_index().assign(goal_seconds=goal_seconds)
+    # a late job not done yet apart, as its age so far, so a plot shows it in a colour of its own
+    table["late_s"] = table["turnaround_s"].where(~table["finished"].astype(bool))
+    table["turnaround_s"] = table["turnaround_s"].where(table["finished"].astype(bool))
+    data = table.to_json(orient="records", date_format="iso")
+    return Response(f'{{"data": {data}}}', media_type="application/json")
+
+
+@app.get("/api/usage")
+def get_usage(
+    minutes: Annotated[int, Query(ge=1, le=1440, description="The periods' width [min]")] = 1,
+    recent: Annotated[
+        float, Query(gt=0, le=1440, description="The recent usage's window [min]")
+    ] = 10,
+    start: datetime | None = None,
+    end: datetime | None = None,
+):
+    """How the in-vitro datacenter's workers are used (vitro/workers.jsonl): busy (taking jobs, with one), idle
+    (taking jobs, none), draining (cordoned, finishing one), cordoned, or not ready. `summary`: the workers in each
+    state now, the usage (busy / taking jobs) now, over the last `recent` minutes and so far, weighted by time, and
+    the worker-minutes taking jobs, busy, and idle so far. `data`: per period of `minutes` from `start` to `end`,
+    the mean workers in each state, those taking jobs, and the usage. Empty for a replayed workload."""
+    spans = usage.spans(run_dir())
+    summary = usage.summary(spans, recent)
+    rows = usage.periods(spans, minutes, utc(start), utc(end))
+    data = rows.to_json(orient="records", date_format="iso")
+    return Response(
+        f'{{"summary": {json.dumps(summary)}, "data": {data}}}', media_type="application/json"
+    )
+
+
+@app.get("/api/usage/workers")
+def get_usage_workers():
+    """Each worker of the in-vitro datacenter: its state and jobs now and since when, and so far its minutes taking
+    jobs, busy and idle, and its usage (busy / taking jobs)."""
+    data = usage.workers(usage.spans(run_dir())).to_json(orient="records", date_format="iso")
+    return Response(f'{{"data": {data}}}', media_type="application/json")
+
+
+def sends() -> bool:
+    """Whether the decision maker sends its ups and downs to the scale API, or only recommends them."""
+    return bool(app.state.config.services.simulator.decide_url)
+
+
+@app.get("/api/decision")
+def get_decision(at: datetime | None = None):
+    """The decision maker's evaluation in force at `at` (the latest by default), in full. `summary`: what it saw
+    (workers taking jobs, jobs waiting, running, arrived and forecast, the load in workers and the horizon, and
+    why that far), what it recommended and why, what came of it (Applied to which workers, Refused by a rail,
+    Unchanged, Failed; Kept for a same; Recommended only without a scale API), and the goal it plans for. `data`:
+    its scenarios, each with its workers, jobs, the share within the goal, whether it meets the plan's share, and
+    the recommended one (★). Empty while the decision maker is off."""
+    decision = decider.latest(run_dir(), sends(), utc(at))
+    goal_policy = policy()
+    if decision["summary"]:
+        decision["summary"] |= {
+            "goal_seconds": goal_policy.goal_seconds,
+            "goal_share": goal_policy.goal_share,
+            "plan_share": goal_policy.plan_share,
+            "down_after_s": goal_policy.down_after_seconds,
+            "idle_reserve": goal_policy.idle_reserve,
+        }
+    return decision
+
+
+@app.get("/api/decision/history")
+def get_decision_history(
+    start: datetime | None = None,
+    end: datetime | None = None,
+    changes: Annotated[
+        bool, Query(description="Only the evaluations that recommended an up or a down")
+    ] = False,
+    collapse: Annotated[
+        bool, Query(description="A run of the same decision with the same outcome as one row")
+    ] = False,
+    points: Annotated[int, Query(gt=0, description="About this many, from the latest")] = 1000,
+    limit: Annotated[int | None, Query(gt=0, description="The latest this many only")] = None,
+):
+    """A row per evaluation of the decision maker from `start` to `end`: the workers taking jobs and those
+    recommended, the jobs waiting, running and forecast, the load and the horizon, each scenario's share of jobs
+    within the goal (share_down, share_same, share_up, share_up_2, share_up_3) and the share a scenario has to
+    reach (plan_share), what it recommended, what came of it, and why. With `collapse`, a run of the same decision
+    with the same outcome (e.g., a down refused every 30 s for an hour) is one row: the first, with the last one's
+    time (`until`) and how many they were (`repeats`). About `points` rows, counted from the latest; with `limit`,
+    only the latest so many."""
+    table = decider.history(run_dir(), sends(), utc(start), utc(end), changes, collapse)
+    table["plan_share"] = policy().plan_share  # a line for the scenarios' shares to reach
+    table = table.tail(limit) if limit else thinned(table, points)
+    data = table.to_json(orient="records", date_format="iso")
+    return Response(f'{{"data": {data}}}', media_type="application/json")
+
+
 @app.get("/api/totals")
 def get_totals(period: Literal[tuple(twin.PERIODS)] = "day"):
     """Energy [kWh], CO2 [kg], and embodied CO2 [kg] per period; the last period runs up to the twin's time."""
@@ -442,7 +604,7 @@ class Decision(BaseModel):
     decider: str = Field(pattern=r"^[\w.:@/-]{1,64}$")
     by: Literal["Automatic", "Manual"] = "Automatic"
     node: str | None = Field(None, pattern=r"^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$")
-    reason: str | None = Field(None, max_length=300)
+    reason: str | None = Field(None, max_length=2000)  # whole, as dc-vitro takes it
     request_id: str | None = Field(None, max_length=128)
 
     @model_validator(mode="after")

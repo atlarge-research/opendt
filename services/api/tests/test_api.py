@@ -9,43 +9,10 @@ import pytest
 from api import hosts, levers, main, prefabs, twin
 from conftest import write_window
 from fastapi import HTTPException
-from odt_common import AppConfig
 from odt_common.config import DynamicConfigEvent
 from odt_common.models import Topology
 
 REPO = Path(__file__).resolve().parents[3]
-
-
-@pytest.fixture
-def api(run_dir, monkeypatch):
-    """The API on the test run folder, with its Kafka messages collected instead of sent."""
-    monkeypatch.setenv("DATA_DIR", str(run_dir.parent))
-    monkeypatch.setenv("RUN_ID", run_dir.name)
-    main.app.state.config = AppConfig(
-        **{
-            "global": {"speed_factor": -1},
-            "services": {
-                "dc-mock": {"workload": "SURF"},
-                "simulator": {},
-            },
-            "kafka": {
-                "topics": {
-                    "sim_topology": {"name": "sim.topology"},
-                    "system": {"name": "sys.config"},
-                }
-            },
-        }
-    )
-    main.app.state.kafka_producer = object()
-    main.app.state.settings = {}
-    main.app.state.topology = None
-    sent = []
-    monkeypatch.setattr(
-        main,
-        "send_message",
-        lambda producer, topic, message, key=None: sent.append((topic, message, key)),
-    )
-    return sent
 
 
 def data(response):

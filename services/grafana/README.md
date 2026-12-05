@@ -14,7 +14,12 @@ shown). The view changes at once; the levers, after Apply. The screens always ru
 no bars), and start on Day.
 
 - **OpenDT, dashboard** (the home page): the decisions and four groups of the twin's numbers now (power, jobs and
-  hosts, sustainability, accuracy); then a row each for performance, utilization, sustainability (per interval), and
+  hosts, sustainability, accuracy); then a row each for the in-vitro datacenter as observed (the adaptation goal: the
+  share of jobs within it, recent and so far, each job's turnaround against it, the late jobs not done yet, and the
+  jobs and workers), the worker usage (busy and idle workers, the usage over time, and each worker), the decision
+  maker (its latest evaluation and its scenarios, the workers recommended, and each scenario's share within the goal
+  over time), the decision maker's recommendations (every up and down, a run of the same one as one line, with what
+  came of it and its whole reason, the whole width), performance, utilization, sustainability (per interval), and
   twin accuracy; the first panel of each row is its Overview. The ☰ Plots button picks the plots to show. Markers on
   every graph show the decisions (changes of hosts, r, CO₂ zone, and scheduler; automatic or manual).
 - **OpenDT, topology:** the datacenter, its racks and their hosts, edited in place (a row's pencil, + to add one by

@@ -4,6 +4,22 @@ The in-vitro datacenter's side of OpenDT: it reads what the datacenter's observe
 state, resource samples, events) and publishes it onto Kafka, and it applies the **scale decisions** on the
 datacenter: a worker cordoned (it takes no new jobs; those it runs finish) or uncordoned.
 
+## What it writes
+
+In the run's folder, `data/<run>/vitro/`, for the API (which reads the run's folder, not Kafka):
+
+- `observed.jsonl`: each cluster state, as the Dashboard plots it (the jobs waiting and running, the workers).
+- `workers.jsonl`: each worker's usage (busy, idle, draining, cordoned, or not ready, and its jobs), a line whenever one
+  of them changes, for the worker usage (`GET /api/usage`).
+- `unfinished.json`: the jobs not done yet at the latest cluster state, replaced after each poll; the API counts those
+  already past the goal's time as late, missed (`GET /api/goal`).
+- `tasks.jsonl`: each finished job, for the adaptation goal (`GET /api/goal`): its name, when it was submitted,
+  started (in its container) and completed (as a Job: its result), its wait, run time, and turnaround [s], and how it
+  ended (`Complete`, or e.g. `Failed`). A job dc-vitro resends after a restart is written again; the API counts it once.
+- `decisions.jsonl`, `automation.json`: the scale decisions, each with its decider's whole reason (up to 2000
+  characters), and the automation's status (below).
+- `progress.json`: how far it has read, to go on from there after a restart.
+
 ## Decisions
 
 Decisions are made **automatically, by a decider**. The operator can override them from the control panel's
@@ -49,7 +65,7 @@ def make(config):
 | Request | What it does |
 |---------|--------------|
 | `GET /api/scale/observation` | What to decide from: the workers (Ready, cordoned, jobs), the latest cluster state, the automation's status |
-| `POST /api/scale` | A decision: `{"action": "down"\|"up"\|"reset", "decider": "<name>", "node": "<optional>", "count": <optional, 1 to 16>, "reason": "<why>", "request_id": "<optional>"}`; `by` is `Automatic` unless it says `Manual`; `count` workers are changed one after the other, under one cooldown (1 with a `node`, and for a reset) |
+| `POST /api/scale` | A decision: `{"action": "down"\|"up"\|"reset", "decider": "<name>", "node": "<optional>", "count": <optional, 1 to 16>, "reason": "<why, up to 2000 characters>", "request_id": "<optional>"}`; `by` is `Automatic` unless it says `Manual`; `count` workers are changed one after the other, under one cooldown (1 with a `node`, and for a reset) |
 | `GET /api/scale/automation` | Whether automated decisions apply now, and if not, until when |
 | `PUT /api/scale/automation` | `{"enabled": false}` pauses automated decisions, `true` resumes them |
 | `GET /api/workers` | The workers now |

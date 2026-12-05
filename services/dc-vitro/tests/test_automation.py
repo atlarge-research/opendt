@@ -218,7 +218,7 @@ def test_a_decider_is_loaded_from_the_configuration(monkeypatch):
         {"action": "down", "decider": "x", "by": "Someone"},
         {"action": "down", "decider": "x", "node": "cloud1;reboot"},
         {"action": "reset", "decider": "x", "node": "cloud1"},
-        {"action": "down", "decider": "x", "reason": "x" * 301},
+        {"action": "down", "decider": "x", "reason": "x" * 2001},
         {"action": "down", "decider": "x", "extra": 1},
         {"action": "up", "decider": "x", "count": 0},
         {"action": "up", "decider": "x", "count": 17},
@@ -308,3 +308,14 @@ def test_a_dry_run_of_several_workers_picks_each_once(tmp_path):
     made = executor.submit(auto("up", count=3))  # two to open
     assert [(d["node"], d["executed"]) for d in made] == [("cloud2", False), ("cloud3", False)]
     assert kubectl.changes() == []
+
+
+def test_a_long_reason_is_taken_whole():
+    from dc_vitro.automation import REASON_MOST, Intent
+
+    reason = "x" * 1500
+    assert (
+        Intent.parse({"action": "down", "decider": "simulator", "reason": reason}).reason == reason
+    )
+    with pytest.raises(ValueError):
+        Intent.parse({"action": "down", "decider": "simulator", "reason": "x" * (REASON_MOST + 1)})

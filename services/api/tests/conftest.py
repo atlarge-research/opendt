@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+from odt_common import AppConfig
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # services/api, for `import api`
 
@@ -125,3 +126,37 @@ def run_dir(tmp_path):
     # an unfinished window: no metadata.json yet
     (run / "simulator" / "opendc" / "run_3" / "output").mkdir(parents=True)
     return run
+
+
+@pytest.fixture
+def api(run_dir, monkeypatch):
+    """The API on the test run folder, with its Kafka messages collected instead of sent."""
+    from api import main  # after the path above
+
+    monkeypatch.setenv("DATA_DIR", str(run_dir.parent))
+    monkeypatch.setenv("RUN_ID", run_dir.name)
+    main.app.state.config = AppConfig(
+        **{
+            "global": {"speed_factor": -1},
+            "services": {
+                "dc-mock": {"workload": "SURF"},
+                "simulator": {},
+            },
+            "kafka": {
+                "topics": {
+                    "sim_topology": {"name": "sim.topology"},
+                    "system": {"name": "sys.config"},
+                }
+            },
+        }
+    )
+    main.app.state.kafka_producer = object()
+    main.app.state.settings = {}
+    main.app.state.topology = None
+    sent = []
+    monkeypatch.setattr(
+        main,
+        "send_message",
+        lambda producer, topic, message, key=None: sent.append((topic, message, key)),
+    )
+    return sent

@@ -351,3 +351,111 @@ def test_after_a_restart_dc_vitro_goes_on_where_it_stopped(tmp_path):
         3,
     )  # the next number, once
     assert polled(files, again) == []
+
+
+def test_the_task_file_keeps_each_finished_job_with_its_times():
+    """A job as the observer records it on node9: submitted, started in its container a second later, done there
+    after 26 s, and complete as a Job 4 s after that; its turnaround is to the Job's completion, its result."""
+    source = {
+        "job_name": "image-batch-722529baa6b8",
+        "start_time": "2026-12-03T10:43:50+00:00",
+        "execution_start_time": "2026-12-03T10:43:51+00:00",
+        "execution_completion_time": "2026-12-03T10:44:17+00:00",
+        "completion_time": "2026-12-03T10:44:21+00:00",
+        "terminal_status": "Complete",
+    }
+    task = {**TASK["task"], "submission_time": "2026-12-03T10:43:50+00:00", "duration": 26000}
+    assert main.finished({**TASK, "task": task, "source": source}) == {
+        "job": "image-batch-722529baa6b8",
+        "id": 7,
+        "submitted": "2026-12-03T10:43:50+00:00",
+        "started": "2026-12-03T10:43:51+00:00",
+        "completed": "2026-12-03T10:44:21+00:00",
+        "status": "Complete",
+        "wait_s": 1.0,
+        "run_s": 26.0,
+        "turnaround_s": 31.0,
+    }
+    # without the execution times: no start, the run time the task's duration
+    kept = main.finished(TASK)
+    assert (kept["started"], kept["wait_s"], kept["run_s"]) == (None, None, 31.0)
+    assert kept["turnaround_s"] == 40.0  # 09:30:00 to 09:30:40
+    # a failed job is kept as one: it missed the goal
+    assert (
+        main.finished({**TASK, "source": {**source, "terminal_status": "Failed"}})["status"]
+        == "Failed"
+    )
+    # a heartbeat, a cluster state: no job
+    assert main.finished({"message_type": "heartbeat", "timestamp": COMPLETED}) is None
+    assert main.finished({"message_type": "cluster_state"}) is None
+
+
+def cluster(time, *workers, queued=(), active=()):
+    """A cluster state: workers as (name, ready, schedulable), jobs as (name, submitted, worker)."""
+
+    def jobs(found):
+        return [{"job_name": n, "creation_time": t, "node_name": w} for n, t, w in found]
+
+    return {
+        "timestamp": time,
+        "workers": [{"node_name": n, "ready": r, "schedulable": s} for n, r, s in workers],
+        "jobs": {"queued": jobs(queued), "active": jobs(active), "finished": []},
+        "counts": {"queued_jobs": len(queued), "active_jobs": len(active), "workers": len(workers)},
+    }
+
+
+def test_how_each_worker_is_used():
+    """A job counts on its worker from when its pod is placed there, waiting or running."""
+    found = cluster(
+        "2026-12-03T10:00:00+00:00",
+        ("cloud0", True, True),
+        ("cloud1", True, True),
+        ("cloud2", True, False),
+        ("cloud3", True, False),
+        ("cloud4", False, True),
+        queued=[("job-1", "2026-12-03T09:59:00+00:00", "cloud0"), ("job-2", "x", None)],
+        active=[("job-3", "2026-12-03T09:58:00+00:00", "cloud2")],
+    )
+    assert main.usage(found)["workers"] == {
+        "cloud0": {"state": "busy", "jobs": 1},
+        "cloud1": {"state": "idle", "jobs": 0},
+        "cloud2": {"state": "draining", "jobs": 1},
+        "cloud3": {"state": "cordoned", "jobs": 0},
+        "cloud4": {"state": "not ready", "jobs": 0},
+    }
+    assert [(j["job"], j["state"], j["node"]) for j in main.unfinished(found)["jobs"]] == [
+        ("job-1", "waiting", "cloud0"),
+        ("job-2", "waiting", None),
+        ("job-3", "running", "cloud2"),
+    ]
+
+
+def test_the_run_folder_has_what_the_api_reads(tmp_path):
+    """The cluster states' counts each time; the workers' usage only when it changes; the jobs not done at the
+    latest state; the finished jobs."""
+    taking = ("cloud0", True, True)
+    with main.Recorder(tmp_path) as recorder:
+        recorder.record("status", cluster("2026-12-03T10:00:00+00:00", taking))
+        recorder.record("status", cluster("2026-12-03T10:00:01+00:00", taking))  # the same usage
+        late = ("job-1", "2026-12-03T09:58:00+00:00", "cloud0")
+        recorder.record("status", cluster("2026-12-03T10:00:02+00:00", taking, active=[late]))
+        assert not (tmp_path / "unfinished.json").exists()  # once per poll
+        recorder.flush()
+        assert json.loads((tmp_path / "unfinished.json").read_text())["jobs"][0]["job"] == "job-1"
+        recorder.record("status", cluster("2026-12-03T10:00:03+00:00", taking))
+        recorder.record("workload", TASK)
+        recorder.record("events", {"e": 1})
+
+    def lines(name):
+        return [json.loads(line) for line in (tmp_path / name).read_text().splitlines()]
+
+    assert len(lines("observed.jsonl")) == 4
+    assert [u["workers"]["cloud0"]["state"] for u in lines("workers.jsonl")] == [
+        "idle",
+        "busy",
+        "idle",
+    ]
+    # the last state's, written when the recorder closes
+    pending = json.loads((tmp_path / "unfinished.json").read_text())
+    assert pending == {"timestamp": "2026-12-03T10:00:03+00:00", "jobs": []}
+    assert [t["job"] for t in lines("tasks.jsonl")] == ["image-batch-7"]

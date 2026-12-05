@@ -4,6 +4,7 @@ import copy
 import json
 import logging
 import os
+import urllib.error
 import urllib.request
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -24,6 +25,8 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+REASON_MOST = 2000  # the characters of a reason the scale API takes
+
 
 def profiled(task: Task, cores: float) -> Task:
     """The task with a fixed CPU profile in place of the fragments it came with: `cores` cores for as
@@ -31,6 +34,50 @@ def profiled(task: Task, cores: float) -> Task:
     usage = cores / task.cpu_count * task.cpu_capacity
     whole = Fragment(id=task.id, duration=task.duration, cpu_count=task.cpu_count, cpu_usage=usage)
     return task.model_copy(update={"fragments": [whole]})
+
+
+def failure(error: Exception) -> str:
+    """Why a request to the scale API failed: the API's own detail when it answered one (e.g., kubectl's
+    error), else the error."""
+    if isinstance(error, urllib.error.HTTPError):
+        try:
+            return str(json.loads(error.read())["detail"])[:300]
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+    return str(error)[:300]
+
+
+def outcome(
+    record: dict[str, Any], sent: dict[str, Any], made: list[dict] | None, error: str | None = None
+) -> dict[str, Any]:
+    """What came of an evaluation's up or down, sent to the scale API: applied (the workers changed, or only
+    logged in a dry run), refused by a rail (paused, cooling down, held after a manual change), unchanged (no
+    worker to change, e.g. the last one that takes jobs), or failed (the API failed or was not there; kubectl
+    failed). `made`, the decisions the API answered; None when it failed, with the `error`."""
+    applied = {
+        "time": record["time"],
+        "action": sent["action"],
+        "count": sent.get("count", 1),
+        "request_id": sent["request_id"],
+    }
+    if made is None:
+        return applied | {"outcome": "failed", "nodes": [], "detail": error, "dry_run": None}
+    nodes = [d["node"] for d in made if d.get("node")]
+    errors = [d["error"] for d in made if d.get("error")]
+    refused = next((d["refused"] for d in made if d.get("refused")), None)
+    if errors:
+        result, detail = "failed", "; ".join(errors)
+    elif nodes:
+        result, detail = (
+            "applied",
+            ", ".join(f"{d.get('action')} {d['node']}" for d in made if d.get("node")),
+        )
+    elif refused:
+        result, detail = "refused", refused
+    else:
+        result, detail = "unchanged", next((d.get("reason") for d in made if d.get("reason")), None)
+    dry_run = any(d.get("dry_run") for d in made) if made else None
+    return applied | {"outcome": result, "nodes": nodes, "detail": detail, "dry_run": dry_run}
 
 
 class SimulationService:
@@ -230,9 +277,11 @@ class SimulationService:
         decider "simulator": the in-vitro datacenter picks the workers, and applies it or refuses it by
         its rules (paused, cooling down, held after a manual change, the last worker). An up+2 or more
         opens that many workers at once (`count`), under one cooldown. A same or a none is no decision.
-        An API that fails or is not there is logged: the simulator goes on."""
+        An API that fails or is not there is logged: the simulator goes on. What came of it is recorded
+        (applied.jsonl, by the evaluation's time), as a refusal is nowhere else: see `outcome`."""
         action = record["recommended"]
-        body = {"action": action, "decider": "simulator", "reason": record["reason"][:300]}
+        # the whole reason, for the Decisions log; the scale API takes up to REASON_MOST characters
+        body = {"action": action, "decider": "simulator", "reason": record["reason"][:REASON_MOST]}
         if (record.get("recommended_step") or 1) > 1:
             body["count"] = record["recommended_step"]
         body["request_id"] = f"simulator-{record['time']}"  # a retry would not be applied twice
@@ -244,6 +293,7 @@ class SimulationService:
                 made = json.loads(response.read())["data"]
         except (OSError, ValueError, KeyError) as error:
             logger.warning(f"The {action} was not applied: {error}")
+            self._record(outcome(record, body, None, failure(error)))
             return
         for decision in made:
             if decision.get("node"):
@@ -251,6 +301,11 @@ class SimulationService:
             else:
                 why = decision.get("refused") or decision.get("reason")
                 logger.info(f"The {action} was not applied: {why}")
+        self._record(outcome(record, body, made))
+
+    def _record(self, applied: dict[str, Any]) -> None:
+        with (self.decision.folder / "applied.jsonl").open("a") as file:
+            file.write(json.dumps(applied) + "\n")
 
     def _process_topology_message(self, message_data: dict[str, Any]) -> None:
         """The real topology; the simulated one starts as a copy of it."""

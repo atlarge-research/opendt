@@ -14,6 +14,13 @@ ratios:
     whole: tasks_active + tasks_pending
     colors: {0: red, 0.2: orange, 0.99: green}
 
+# The adaptation goal the tiles colour by: green from this share of the jobs within this time [s], red under it. As
+# the simulator's decision policy (simulator.decision.goal_share and goal_seconds) has it by default; the API
+# computes the shares by the configured policy.
+goal:
+  share: 0.95
+  seconds: 120
+
 # The (i) of a panel, shown on hover, by the panel's name in plots.py.
 info:
   time-box: >-
@@ -49,3 +56,53 @@ info:
     OpenDT operates autonomously, yet a human can intervene and dictate major decisions; Automatic changes come from
     the self-calibrator (blue), Manual ones from the operator (orange). The dashed markers on the graphs show the
     same changes, in the same colours.
+  goal-now: >-
+    The adaptation goal on the in-vitro datacenter: at least 95% of the jobs have their result within 120 s of their
+    submission, the time they wait for a worker included. The share within it over the last 10 minutes and so far
+    (green when it meets the goal, red when not); the turnaround 95% of the jobs stay within (red from 120 s); the
+    mean wait for a worker; the jobs that missed the goal (a failed job misses it); and the jobs not done yet that
+    are already past 120 s (red while there is one): late, they missed the goal too, and count as missed now.
+  goal: >-
+    The share of the jobs within the goal over the last 10 minutes (green) and since the start (blue), against the
+    goal's share (red, dashed). Under the red line, the datacenter has too few workers taking jobs for its load.
+  turnaround: >-
+    Each finished job at its completion: its turnaround, from its submission to its result (blue), and the part of it
+    spent waiting for a worker (yellow). A job above the red line missed the goal; a long wait means the job queued.
+    A job not done yet that is already late (orange) shows at the latest cluster state with its age so far, and moves
+    along until it is done.
+  decision-now: >-
+    The decision maker's latest evaluation: what it recommended (same, up, up+2, or down), and what came of it on the
+    datacenter: Applied (the workers changed), Refused (automation paused, cooling down, or held after a manual
+    change), Unchanged (no worker to change), Failed, Kept (a same), or Recommended (only: not sent to the scale API).
+    The workers taking jobs now and recommended, the load the arriving jobs make (in workers), and how far ahead it
+    simulated.
+  scenarios: >-
+    The scenarios of the latest evaluation, each simulated by OpenDC on the same jobs (running, waiting, forecast):
+    its workers, its jobs, and the share of them within the goal. A scenario meets the plan at 97%, a margin over the
+    goal's 95% for what the forecast gets wrong; the one recommended (★) has the fewest workers that meet it.
+  decision-workers: >-
+    The workers taking jobs (green) and those the decision maker recommended (blue, dashed) at each evaluation; the
+    load (orange) is the workers the arriving jobs keep busy. A recommendation above the workers taking jobs is an up.
+  decision-shares: >-
+    The share of jobs within the goal each scenario reached at every evaluation, against the plan's share (red,
+    dashed): when the same falls under the line and an up reaches it, an up is recommended; a down only while it
+    stays above it, and the workers left have kept up with the arriving jobs for 2 minutes.
+  decision-log: >-
+    Every up and down the decision maker recommended, latest first: from how many workers to how many, what came of
+    it (the workers it changed, or why not), and its whole reason, with each scenario's share within the goal. The
+    decision maker evaluates every 30 s, so the same recommendation often comes again (e.g., a down refused while
+    cooling down): such a run is one line, with when it started, until when, and how many times.
+  usage-now: >-
+    How the in-vitro datacenter's workers are used: the share of the workers taking jobs that are busy (a job placed
+    on them, waiting or running), now, over the last 10 minutes and so far, weighted by time; the workers busy and
+    idle now; and the worker-minutes idle so far, capacity paid for and not used. A usage near 100% leaves no worker
+    for the next job, which then waits; a low one is a datacenter with more workers than its jobs need.
+  usage: >-
+    The workers taking jobs, stacked: busy (green) and idle (orange), the mean per minute; and those cordoned but
+    still finishing a job (draining, blue). The top of the stack is the workers the decision maker keeps open.
+  usage-share: >-
+    The share of the workers taking jobs that are busy, per minute. Compare it with the jobs within the goal: when it
+    stays near 100%, jobs queue and miss the goal; when it is low, workers are idle.
+  usage-workers: >-
+    Each worker: its state now (busy, idle, draining, cordoned, or not ready) and since when, its jobs, and so far its
+    minutes busy and idle while it took jobs, and its usage.

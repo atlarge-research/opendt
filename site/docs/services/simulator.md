@@ -124,7 +124,10 @@ Without `decide_url` it only recommends: nothing is cordoned or uncordoned. With
 or down it recommends to the scale API (`POST /api/scale`) as an automated decision of the decider `simulator`, with
 the recommendation's reason. The in-vitro datacenter picks the worker and applies the decision, or refuses it by its
 rules (automation paused, cooling down after a change, held after a manual one, the last worker); what came of it is
-in the simulator's log, and an applied decision in the Decisions log. A same or a none is not sent.
+in the simulator's log, in `data/<run>/simulator/applied.jsonl` (by the evaluation's time: `applied` to which workers,
+`refused` and why, `unchanged`, or `failed`), and an applied decision in the Decisions log. A same or a none is not
+sent. The API serves the evaluations with what came of each (`GET /api/decision`, `GET /api/decision/history`), and
+the Dashboard shows them in its Decision maker row.
 
 ## Configuration
 

@@ -46,6 +46,8 @@ ACTIONS = ("down", "up", "reset")
 DECIDER = re.compile(r"[\w.:@/-]{1,64}")  # a decider's name, e.g. queue-policy, operator
 REMEMBERED = 256  # the request ids kept, to answer a retry with the decisions it already made
 MOST_AT_ONCE = 16  # the workers one decision changes at most
+# a decider's reason, whole: the decision maker's names every scenario and its share, with the reserve after them
+REASON_MOST = 2000
 
 
 @dataclass(frozen=True)
@@ -89,7 +91,7 @@ class Intent:
             raise ValueError(f"count is a whole number of workers from 1 to {MOST_AT_ONCE}")
         if count > 1 and (intent.node is not None or intent.action == "reset"):
             raise ValueError("count is 1 with a named worker, and for a reset")
-        for key, most in (("reason", 300), ("request_id", 128)):
+        for key, most in (("reason", REASON_MOST), ("request_id", 128)):
             value = getattr(intent, key)
             if value is not None and (not isinstance(value, str) or len(value) > most):
                 raise ValueError(f"{key} is text of {most} characters at most")

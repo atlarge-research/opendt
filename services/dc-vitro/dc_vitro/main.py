@@ -196,6 +196,146 @@ def observed(status: dict) -> dict:
     }
 
 
+def placed(status: dict) -> list[tuple[dict, str]]:
+    """The jobs of a cluster state not done yet, each with its state: waiting (queued; its pod may already be
+    placed on a worker) or running (active)."""
+    jobs = status.get("jobs") or {}
+    return [(job, "waiting") for job in jobs.get("queued") or []] + [
+        (job, "running") for job in jobs.get("active") or []
+    ]
+
+
+def usage(status: dict) -> dict:
+    """How each worker of a cluster state is used: busy (it takes jobs and has one), idle (it takes jobs and has
+    none), draining (cordoned, still finishing a job), cordoned, or not ready; and its jobs. A job counts on its
+    worker from when its pod is placed there, waiting or running, as the decision maker counts a busy worker."""
+    jobs: dict[str, int] = {}
+    for job, _ in placed(status):
+        if job.get("node_name"):
+            jobs[job["node_name"]] = jobs.get(job["node_name"], 0) + 1
+    workers = {}
+    for worker in status.get("workers") or []:
+        name, count = worker.get("node_name"), jobs.get(worker.get("node_name"), 0)
+        if not worker.get("ready"):
+            state = "not ready"
+        elif worker.get("schedulable"):
+            state = "busy" if count else "idle"
+        else:
+            state = "draining" if count else "cordoned"
+        workers[name] = {"state": state, "jobs": count}
+    return {"timestamp": status.get("timestamp"), "workers": workers}
+
+
+def unfinished(status: dict) -> dict:
+    """The jobs of a cluster state not done yet, at its time: each one's name, submission, state, and worker;
+    the API counts those already past the goal's time as late."""
+    jobs = [
+        {
+            "job": job.get("job_name"),
+            "submitted": job.get("creation_time"),
+            "state": state,
+            "node": job.get("node_name"),
+        }
+        for job, state in placed(status)
+    ]
+    return {"timestamp": status.get("timestamp"), "jobs": jobs}
+
+
+def keep(path: Path, record: dict) -> None:
+    """A record that replaces the last one, written aside first, so it is always whole."""
+    aside = path.with_suffix(".tmp")
+    aside.write_text(json.dumps(record))
+    aside.replace(path)
+
+
+class Recorder:
+    """Writes what the API reads of the datacenter into the run's folder, as dc-vitro publishes it:
+
+    - observed.jsonl: each cluster state's counts (jobs waiting and running, workers), for the Dashboard's plots;
+    - workers.jsonl: each worker's usage (busy, idle, draining, cordoned, not ready; its jobs), a line whenever
+      one of them changes, so a state holds until the next line;
+    - unfinished.json: the jobs not done yet at the latest cluster state, replaced after each poll (`flush`);
+    - tasks.jsonl: each finished job, for the adaptation goal."""
+
+    def __init__(self, folder: Path):
+        self.folder = folder
+        self.used: dict | None = None  # the workers' usage written last
+        self.pending: dict | None = (
+            None  # the jobs not done at the latest cluster state, not written yet
+        )
+
+    def __enter__(self) -> "Recorder":
+        self.states = (self.folder / "observed.jsonl").open("a")
+        self.workers = (self.folder / "workers.jsonl").open("a")
+        self.jobs = (self.folder / "tasks.jsonl").open("a")
+        return self
+
+    def __exit__(self, *_) -> None:
+        self.flush()
+        for file in (self.states, self.workers, self.jobs):
+            file.close()
+
+    def record(self, topic: str, record: dict) -> None:
+        if topic == "status":
+            self.states.write(json.dumps(observed(record)) + "\n")
+            self.states.flush()
+            used = usage(record)
+            if used["workers"] != self.used:
+                self.workers.write(json.dumps(used) + "\n")
+                self.workers.flush()
+                self.used = used["workers"]
+            self.pending = unfinished(record)
+        elif topic == "workload" and (job := finished(record)):
+            self.jobs.write(json.dumps(job) + "\n")
+            self.jobs.flush()
+
+    def flush(self) -> None:
+        """The jobs not done at the latest cluster state, once per poll: a poll of a history reads thousands of
+        states, of which only the latest counts."""
+        if self.pending is not None:
+            keep(self.folder / "unfinished.json", self.pending)
+            self.pending = None
+
+
+def seconds(start: str | None, end: str | None) -> float | None:
+    """The seconds from one ISO time to another; None if either is missing or no time."""
+    try:
+        return round(
+            (datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds(), 3
+        )
+    except (TypeError, ValueError):
+        return None
+
+
+def finished(record: dict) -> dict | None:
+    """What the task file keeps of a finished job, for the adaptation goal: when it was submitted, started
+    and done, how long it waited for a worker, ran, and took in all (its turnaround, from its submission to
+    its result), and how it ended. The observer's execution times first: the container's own start and end,
+    not the Job's; its completion (the Job's) is the result, as the goal counts it. None for a record that is
+    no job."""
+    if record.get("message_type") != "task":
+        return None
+    task, source = record.get("task") or {}, record.get("source") or {}
+    submitted = task.get("submission_time")
+    started = source.get("execution_start_time") or source.get("start_time")
+    ended = source.get("execution_completion_time")
+    completed = source.get("completion_time") or ended
+    run = seconds(started, ended)
+    if run is None and isinstance(task.get("duration"), int | float):
+        run = task["duration"] / 1000
+    return {
+        "job": source.get("job_name"),
+        "id": task.get("id"),
+        "submitted": submitted,
+        "started": started,
+        "completed": completed,
+        "status": source.get("terminal_status") or "Complete",
+        "wait_s": seconds(submitted, started),
+        "run_s": run,
+        "turnaround_s": seconds(submitted, completed),
+    }
+
+
 def numbered(record: dict, number: int) -> dict:
     """The job as the simulator gets it, under dc-vitro's own number: the observer numbers its jobs
     from 1 again in every new pod, and the simulator takes a number it has seen for a repeat. The
@@ -304,17 +444,18 @@ def main() -> int:
                 automation.automate(executor, decider)
 
         threading.Thread(target=decide, daemon=True).start()
-    with (folder / "observed.jsonl").open("a") as file:
+    # what the API reads of the datacenter: the Dashboard's plots, the workers' usage, and the adaptation goal
+    with Recorder(folder) as recorder:
 
         def publish(topic: str, record: dict) -> None:
             send_message(producer, topics[topic], record)
             if topic == "status":
                 executor.observed(observed(record))  # for the decider's next observation
-                file.write(json.dumps(observed(record)) + "\n")
-                file.flush()
+            recorder.record(topic, record)
 
         while not stop.is_set():
             poll(vitro, progress, publish)
+            recorder.flush()
             save(folder / "progress.json", progress)
             stop.wait(vitro.poll_seconds)
     server.shutdown()

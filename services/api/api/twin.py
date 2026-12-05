@@ -407,17 +407,23 @@ def decisions(run_dir: Path) -> pd.DataFrame:
     return pd.concat(found, ignore_index=True).sort_values("time", kind="stable")
 
 
-def workers(run_dir: Path) -> str:
-    """The in-vitro datacenter's workers that take jobs, of all, as dc-vitro last observed them, e.g. 3 of 4; – for
-    a replayed workload, or before the first cluster state."""
+def last_observed(run_dir: Path) -> dict | None:
+    """The latest cluster state dc-vitro observed (its counts, vitro/observed.jsonl); None for a replayed workload,
+    or before the first one."""
     path = run_dir / "vitro" / "observed.jsonl"
     if not path.exists() or not path.stat().st_size:
-        return "–"
+        return None
     with path.open("rb") as file:  # the end only: the file grows with every cluster state
         file.seek(max(0, path.stat().st_size - 4096))
         lines = file.read().splitlines()
     # the last whole record: the last line may still be being written, the first one cut by the seek
-    last = next(filter(None, map(record, reversed(lines))), None)
+    return next(filter(None, map(record, reversed(lines))), None)
+
+
+def workers(run_dir: Path) -> str:
+    """The in-vitro datacenter's workers that take jobs, of all, as dc-vitro last observed them, e.g. 3 of 4; – for
+    a replayed workload, or before the first cluster state."""
+    last = last_observed(run_dir)
     if last is None:
         return "–"
     taking, everyone = last.get("workers_taking_jobs"), last.get("workers")

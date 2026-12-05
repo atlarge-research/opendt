@@ -137,3 +137,15 @@ def test_heatmap_buckets_are_the_api_buckets():
         if kind == "status-history"
     ]
     assert sorted(columns[1:]) == sorted(twin.BUCKETS)  # after the timestamp, the busiest first
+
+
+def test_goal_tiles_colour_by_the_policy_default():
+    """The tiles colour by the goal in tiles.yaml, which follows the decision policy's default."""
+    import yaml
+    from odt_common.config import DecisionPolicy
+
+    tiles = yaml.safe_load(
+        (REPO / "services" / "grafana" / "dashboards" / "tiles.yaml").read_text()
+    )
+    policy = DecisionPolicy()
+    assert tiles["goal"] == {"share": policy.goal_share, "seconds": policy.goal_seconds}

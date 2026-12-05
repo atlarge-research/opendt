@@ -27,6 +27,7 @@ from simulator.decision import (
     share,
     trend,
 )
+from simulator.main import outcome
 
 from .test_window import service
 
@@ -592,6 +593,26 @@ def test_the_simulator_sends_an_up_or_a_down_to_the_scale_api(tmp_path, scale_ap
     s.decide_url = "http://127.0.0.1:1/api/scale"
     observe(["cloud0", "cloud1"])
     assert len(got) == 3 and caplog.text.count("The down was not applied") == 3
+    # what came of each one sent, for the API: a refusal is recorded nowhere else
+    applied = [json.loads(line) for line in (tmp_path / "applied.jsonl").read_text().splitlines()]
+    assert [(a["action"], a["outcome"]) for a in applied] == [
+        ("up", "applied"),
+        ("down", "refused"),
+        ("down", "failed"),
+        ("down", "failed"),
+    ]
+    assert applied[0] | {"time": 0} == {
+        "time": 0,
+        "action": "up",
+        "count": 1,
+        "request_id": f"simulator-{NOW.isoformat()}",
+        "outcome": "applied",
+        "nodes": ["cloud1"],
+        "detail": "uncordon cloud1",
+        "dry_run": False,
+    }
+    assert applied[1]["detail"] == "cooling down for 42 s"
+    assert applied[2]["detail"] == "kubectl failed"  # the API's own detail
 
 
 def test_off_without_the_setting():
@@ -775,3 +796,34 @@ def test_a_load_that_cannot_last_is_seen_far_enough_ahead(tmp_path):
     assert record["forecast"]["horizon_why"].startswith("load 4.12 on 3 workers: waits pass 120 s")
     # flat, about the expected number at the 80% quantile, over that horizon
     assert record["jobs_forecast"] >= 15 / 120 * record["forecast"]["horizon_s"]
+
+
+def test_what_came_of_an_up_or_a_down():
+    """Applied (in a dry run, only logged), refused by a rail, unchanged for want of a worker, failed."""
+    record = {"time": NOW.isoformat()}
+    sent = {"action": "up", "count": 2, "request_id": "simulator-1"}
+    both = [
+        {"action": "uncordon", "node": "cloud1", "dry_run": True},
+        {"action": "uncordon", "node": "cloud2", "dry_run": True},
+    ]
+    made = outcome(record, sent, both)
+    assert (made["outcome"], made["nodes"], made["count"]) == ("applied", ["cloud1", "cloud2"], 2)
+    assert made["detail"] == "uncordon cloud1, uncordon cloud2" and made["dry_run"] is True
+    last = [{"node": None, "reason": "at least one worker keeps taking jobs", "refused": None}]
+    assert outcome(record, sent, last)["outcome"] == "unchanged"
+    assert outcome(record, sent, last)["detail"] == "at least one worker keeps taking jobs"
+    broken = [{"node": "cloud1", "action": "uncordon", "error": "connection refused"}]
+    assert outcome(record, sent, broken)["outcome"] == "failed"
+    gone = outcome(record, sent, None, "timed out")
+    assert (gone["outcome"], gone["detail"], gone["dry_run"]) == ("failed", "timed out", None)
+
+
+def test_the_whole_reason_is_sent(tmp_path, scale_api):
+    """A reason longer than the scale API's old 300 characters goes whole, for the Decisions log."""
+    url, got, answers = scale_api
+    s = service(tmp_path)
+    s.decision, s.decide_url = maker(tmp_path, opendc=False), url
+    answers.append([{"action": "cordon", "node": "cloud1", "refused": None}])
+    reason = "down has the fewest workers that meet the goal: " + "same (3 workers) 100%, " * 20
+    s._apply({"time": NOW.isoformat(), "recommended": "down", "reason": reason})
+    assert got[0]["reason"] == reason and len(reason) > 300
