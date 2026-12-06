@@ -17,6 +17,7 @@ from odt_common.models import Fragment, Task, Topology, TopologySnapshot
 from odt_common.odc_runner import OpenDCRunner
 from odt_common.utils import get_kafka_bootstrap_servers, get_kafka_consumer
 
+from simulator.calibration import CpuCalibrator
 from simulator.decision import DecisionMaker
 from simulator.result_processor import SimulationResultProcessor
 
@@ -111,6 +112,9 @@ class SimulationService:
     ):
         """Initialize the simulation service."""
         self.cpu_profiles = cpu_profiles or {}
+        # the profiles follow the measured jobs (calibration.py): it changes them in place, for the next
+        # jobs here and for the decision maker's scenarios; the windows and the evaluations keep their times
+        self.calibrator = CpuCalibrator(self.cpu_profiles)
         self.status_topic = status_topic
         self.decide_url = decide_url
         self.consumer_group = consumer_group
@@ -123,6 +127,7 @@ class SimulationService:
 
         self.output_base_dir = Path(run_output_dir) / run_id / "simulator"
         self.output_base_dir.mkdir(parents=True, exist_ok=True)
+        self.calibrator.folder = self.output_base_dir  # the checks, updates and jobs, for the API
 
         logger.info(f"Simulator output directory: {self.output_base_dir}")
 
@@ -246,12 +251,15 @@ class SimulationService:
             kind = next((kind for kind in self.cpu_profiles if name.startswith(f"{kind}-")), None)
             if kind and task.cpu_count:
                 task = profiled(task, self.cpu_profiles[kind])
+            if kind:
+                self._measured(kind, task.id, message_data["source"])
             if self.decision and name:  # a job that is done: its run time, for the decision maker
                 self.decision.completed(name, task.submission_time, task.duration / 1000)
             logger.debug(f"Received task {task.id} at {task.submission_time}")
             self.task_accumulator.add_task(task)
         elif message_type == "heartbeat":
             heartbeat_time = datetime.fromisoformat(message_data["timestamp"])
+            self.calibrator.calibrate(heartbeat_time)
             if self.task_accumulator.should_simulate(heartbeat_time, self.simulation_frequency):
                 for records in self.changes.poll(timeout_ms=100).values():
                     for message in records:
@@ -259,6 +267,25 @@ class SimulationService:
                 self._run_simulation()
         else:
             logger.warning(f"Unknown message_type: {message_type}")
+
+    def _measured(self, kind: str, task_id: int, source: dict[str, Any]) -> None:
+        """A completed job of a kind with a profile: listed with its CPU measurement (dc-vitro's, cpu.py) against
+        the CPU time modeled for it, the profile it is simulated with over the same run time; the measurement,
+        if it is valid (numbers, a run time), for the calibrator. Without one, neither side has a value."""
+        uid, completed = source.get("kubernetes_job_uid"), source.get("completion_time")
+        if source.get("terminal_status") != "Complete" or not uid or not completed:
+            return
+        cpu, run = source.get("cpu_seconds"), source.get("run_seconds")
+        valid = all(isinstance(value, int | float) for value in (cpu, run)) and run > 0 and cpu >= 0
+        profile = self.cpu_profiles[kind]  # before the calibrator takes this job: the one it got
+        self.calibrator.job(
+            {"uid": uid, "task_id": task_id, "observer_task_id": source.get("observer_task_id")}
+            | {"job": source.get("job_name"), "kind": kind, "completed": completed}
+            | {"run_s": run if valid else None, "measured_cpu_s": cpu if valid else None}
+            | {"profile": profile, "modeled_cpu_s": profile * run if valid else None}
+        )
+        if valid:
+            self.calibrator.measured(uid, kind, datetime.fromisoformat(completed), cpu, run)
 
     def _process_status_message(self, message_data: dict[str, Any]) -> None:
         """A cluster state of the in-vitro datacenter, for the decision maker. It takes the shape of a
@@ -268,6 +295,8 @@ class SimulationService:
             for records in self.changes.poll(timeout_ms=100).values():
                 for message in records:
                     self.process_message(message)
+        if stamp := message_data.get("timestamp"):
+            self.calibrator.calibrate(datetime.fromisoformat(stamp))
         record = self.decision.observe(message_data, self.simulated_topology, self.scheduler)
         if record and self.decide_url and record["recommended"] in ("up", "down"):
             self._apply(record)

@@ -71,9 +71,12 @@ The screens in Grafana read and change the twin through these endpoints:
 | GET, POST | /api/hosts | The host groups of the Topology table; POST saves a row (changed, added, or removed) |
 | GET | /api/components | The names the Topology tables' lists offer (CPUs, GPUs, racks) |
 | GET, POST | /api/prefabs | The prefab CPUs, GPUs, and racks; POST saves a row |
-| GET | /api/datacenter | The in-vitro datacenter as dc-vitro observes it: jobs waiting and running, workers, over time |
+| GET | /api/datacenter | The in-vitro datacenter as dc-vitro observes it: jobs waiting and running, workers, over time; with `hours`, the last hours by the clock, whatever the twin's time (the plot Jobs and workers, observed) |
 | GET | /api/goal | How the in-vitro datacenter meets the adaptation goal (below) |
 | GET | /api/goal/jobs | Each job the goal counts: a finished one at its completion (wait, run time, turnaround [s]), a late one not done yet at the latest cluster state (its age so far, `late_s`); whether it met the goal (`start`, `end`, `points`) |
+| GET | /api/cpu/calibration | Per kind of job with a CPU profile (`simulator.cpu_profiles`): the profile now, the valid measurements of the last 10 minutes, the last check, and the last update (`from → to at` its time); a check that leaves the profile as it was is no update. Nothing without CPU profiles |
+| GET | /api/cpu/profile | Per kind, its CPU profile at `start`, at each update, and at `end` (default: the last day) |
+| GET | /api/cpu/jobs | The completed jobs (`start`, `end`, by completion), each once by its Kubernetes Job uid, with OpenDC's task id and the observer's: its CPU time measured in its container (`measured_cpu_s`, over `run_s`) and modeled (`modeled_cpu_s`: the profile it was simulated with × `run_s`), and the difference. `summary`: the jobs with both (`matched`), their totals and difference; those without a measurement (`unmeasured`) count on neither side |
 | GET | /api/usage | How the in-vitro datacenter's workers are used (below) |
 | GET | /api/usage/workers | Each worker: its state and jobs now and since when, its minutes busy and idle so far, and its usage |
 | GET | /api/decision | The decision maker's latest evaluation in full, or the one in force at `at` (below) |

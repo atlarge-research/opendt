@@ -30,18 +30,19 @@ services:
     cpu_allocation_ratio: 0.8
     # an image-batch job (its Kubernetes Job is named image-batch-...) is simulated at 0.9822 cores for as
     # long as it runs: measured on the containers' own CPU counters (40 jobs) and checked on 120 others,
-    # where the observer's CPU samples that come with a job show under half of it; a fixed value for now
+    # where the observer's CPU samples that come with a job show under half of it; the value it starts from:
+    # then it follows the jobs dc-vitro measured (dc-vitro.cpu_container) that completed in the last 10 minutes
     cpu_profiles:
       image-batch: 0.9822
     # the simulation-based decision maker: every 30 s, from the latest cluster state, OpenDC runs the scenarios
     # (same workers, one to three more, one fewer) and the fewest workers that meet the goal are recommended
     # (none meets it: the one that comes closest, never a down; at least one idle worker in reserve); it only
-    # records its recommendation (data/<run>/simulator/recommendations.jsonl), nothing is cordoned or uncordoned
+    # records its recommendation in data/<run>/simulator/recommendations.jsonl
     decide_seconds: 30
     # with the scale API named here, the up or down it recommends is sent there as an automated decision of the
     # decider "simulator", and dc-vitro applies it or refuses it by its rules (paused, cooling down after a change,
     # held after a manual one, the last worker); without it, the decision maker only recommends
-    # decide_url: http://api:8000/api/scale
+    decide_url: http://api:8000/api/scale
     # what the decision maker aims for and how it looks ahead (the defaults, written out to tune them)
     decision:
       goal_seconds: 120  # a job meets the goal with its result within 120 s of its submission

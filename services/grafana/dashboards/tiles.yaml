@@ -43,7 +43,10 @@ info:
   accuracy-group: >-
     The lower the MAPE, the more accurate the prediction (red from 10%, the community-accepted error rate). The
     self-calibrator measures the difference between predictions and actual telemetry, then adjusts r, the
-    calibration parameter of P(u) = P_idle + (P_max - P_idle)(2u - u^r), with u the CPU utilization.
+    calibration parameter of P(u) = P_idle + (P_max - P_idle)(2u - u^r), with u the CPU utilization. On the in-vitro
+    datacenter, which has no power draw to compare, the CPU calibration instead: the cores an image-batch job uses
+    while it runs (its profile), the valid measurements of the last 10 minutes it follows (20 at least, else it stays),
+    its last check (every 5 s at most) and its last update, from the old profile to the new and when.
   power: >-
     Ground truth alongside OpenDT's predictions. When the predicted curve closely tracks the ground truth, the twin
     accurately represents the physical infrastructure; when drift occurs, the operator can identify whether
@@ -106,3 +109,18 @@ info:
   usage-workers: >-
     Each worker: its state now (busy, idle, draining, cordoned, or not ready) and since when, its jobs, and so far its
     minutes busy and idle while it took jobs, and its usage.
+  cpu-now: >-
+    The CPU profile an image-batch job is simulated with now, the valid CPU measurements of the last 10 minutes (it
+    changes only with 20 at least: their total CPU time over their total run time), its last check (every 5 s at
+    most), and its last update (a check that leaves it as it was is none). Then, over the jobs completed in the
+    interval shown and matched by their Kubernetes Job's uid: the jobs with both values, their measured CPU time (in
+    the job's own container, by dc-vitro) and their modeled CPU seconds (the profile the job was simulated with times
+    its measured run time), and how far modeled is from measured. A job without a measurement counts on neither side.
+  cpu-profile: >-
+    The CPU profile of an image-batch job over time: a step at each update, from the old value to the new.
+  cpu-jobs: >-
+    Each completed job at its completion: its CPU time as measured in its container (green) and its modeled CPU seconds
+    (blue), the profile it was simulated with times the same run time as measured.
+  cpu-table: >-
+    The completed jobs, latest first: the Kubernetes Job's uid, OpenDC's task and the observer's (numbered apart), the
+    run time measured, the CPU time measured and modeled over it, and their difference. Without a measurement, empty.

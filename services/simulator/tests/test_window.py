@@ -7,6 +7,7 @@ import pandas as pd
 from odt_common import ResultCache, TaskAccumulator, Topology
 from odt_common.models import Task
 from odt_common.result_cache import HORIZON
+from simulator.calibration import CpuCalibrator
 from simulator.main import SimulationService
 from simulator.result_processor import SimulationResultProcessor
 
@@ -46,6 +47,7 @@ def service(tmp_path):
     s.run_number = 0
     s.scheduler = None
     s.cpu_profiles, s.decision, s.decide_url = {}, None, None
+    s.calibrator = CpuCalibrator(s.cpu_profiles)
     s.simulated_topology = Topology.model_construct(clusters=[])
     s.output_base_dir = tmp_path
     s.result_processor = SimulationResultProcessor(tmp_path)

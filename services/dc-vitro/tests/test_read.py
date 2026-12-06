@@ -4,8 +4,10 @@ import json
 import shlex
 import subprocess
 import sys
+import threading
+import time
 
-from dc_vitro import main
+from dc_vitro import cpu, main
 from odt_common.config import DcVitroConfig
 from odt_common.models import Task, Topology
 
@@ -53,7 +55,9 @@ def pod(files: dict[str, bytes], name: str = "adapter-1"):
     return run
 
 
-def polled(files, progress, name="adapter-1", config=None, put=lambda config, topology: None):
+def polled(
+    files, progress, name="adapter-1", config=None, put=lambda config, topology: None, meter=None
+):
     published = []
     main.poll(
         config or DcVitroConfig(),
@@ -61,6 +65,7 @@ def polled(files, progress, name="adapter-1", config=None, put=lambda config, to
         lambda topic, record: published.append((topic, record)),
         pod(files, name),
         put,
+        *([meter] if meter else []),
     )
     return published
 
@@ -98,6 +103,83 @@ def test_every_file_goes_to_its_topic_and_a_missing_file_does_not_stop_the_other
     assert Task(**task["task"]).duration == 31000  # the observer's record is a task of OpenDT
     assert progress.offsets["cluster-state.jsonl"] == 0  # read again once the observer writes it
     assert polled(files, progress) == []  # no job finished since: no heartbeat
+
+
+def measured_job(number, uid):
+    record = json.loads(job(number))
+    record["source"]["kubernetes_job_uid"] = uid
+    return json.dumps(record).encode() + b"\n"
+
+
+def test_a_finished_job_goes_with_its_cpu_measurement():
+    meter = cpu.Meter()
+    meter.measured["u-7"] = (29.4, 30.0)
+    files = {"workload.jsonl": measured_job(7, "u-7") + job(8)}
+
+    (_, measured), (_, unmeasured), _ = polled(files, started(), meter=meter)
+    assert measured["source"] | {"cpu_seconds": 29.4, "run_seconds": 30.0} == measured["source"]
+    assert measured["task"]["id"] == 1  # numbered by dc-vitro, as any job
+    assert "cpu_seconds" not in unmeasured["source"]
+
+
+def reading(meter, uid):
+    """A reader of the job `uid` that runs until the event it returns is set, then keeps a measurement."""
+    done = threading.Event()
+
+    def reader():
+        done.wait(5)
+        meter.measured[uid] = (29.4, 30.0)
+
+    meter.readers[uid] = threading.Thread(target=reader)
+    meter.readers[uid].start()
+    return done
+
+
+def test_a_measurement_still_being_read_holds_its_job_not_the_cluster_states():
+    meter = cpu.Meter()
+    done = reading(meter, "u-2")
+    files = {
+        "workload.jsonl": measured_job(1, "u-1") + measured_job(2, "u-2") + job(3),
+        "cluster-state.jsonl": b'{"n": 1}\n',
+    }
+    progress = started()
+
+    began = time.monotonic()
+    first = polled(files, progress, meter=meter)
+    assert time.monotonic() - began < 1  # no wait for the reader
+    # the job before it, its heartbeat and the cluster state go now; job 2 and the one after it wait
+    assert [
+        (topic, record.get("task", record).get("id", record.get("n"))) for topic, record in first
+    ] == [
+        ("workload", 1),
+        ("workload", None),
+        ("status", 1),
+    ]
+    assert polled(files, progress, meter=meter) == []  # still being read
+
+    done.set()
+    meter.readers["u-2"].join()
+    (_, two), (_, three), _ = polled(files, progress, meter=meter)
+    assert (
+        two["task"]["id"] == 2 and two["source"]["cpu_seconds"] == 29.4
+    )  # its number, and its measurement
+    assert three["task"]["id"] == 3
+    assert polled(files, progress, meter=meter) == []  # each job once
+
+
+def test_a_job_waits_for_its_measurement_10_seconds_at_most(monkeypatch):
+    meter = cpu.Meter()
+    done = reading(meter, "u-1")
+    files = {"workload.jsonl": measured_job(1, "u-1")}
+    progress = started()
+    clock = [100.0]
+    monkeypatch.setattr(cpu.time, "monotonic", lambda: clock[0])
+
+    assert polled(files, progress, meter=meter) == []
+    clock[0] += cpu.WAIT + 1
+    (_, one), _ = polled(files, progress, meter=meter)
+    assert one["task"]["id"] == 1 and "cpu_seconds" not in one["source"]
+    done.set()
 
 
 def test_a_file_that_shrank_is_read_from_its_start_and_a_broken_line_is_skipped():

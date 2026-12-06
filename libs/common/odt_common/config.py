@@ -160,6 +160,11 @@ class DcVitroConfig(Strict):
         default="",
         description="Label selector of the jobs' pods, e.g. 'app=image-batch'; empty = all",
     )
+    cpu_container: str | None = Field(
+        default="classifier",
+        description="Container of a job's pod whose CPU time dc-vitro measures, for the simulator's"
+        " CPU profiles; None = not measured",
+    )
 
     @field_validator("history_minutes")
     @classmethod

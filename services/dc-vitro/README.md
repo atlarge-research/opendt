@@ -20,6 +20,18 @@ In the run's folder, `data/<run>/vitro/`, for the API (which reads the run's fol
   characters), and the automation's status (below).
 - `progress.json`: how far it has read, to go on from there after a restart.
 
+## A job's CPU time
+
+The observer's CPU samples see under half of a job's CPU time, so dc-vitro measures it itself (`cpu.py`): when a
+job's pod runs, a reader in its container (`cpu_container`, `classifier`) reads the container's CPU counter
+(cgroup v1) and the monotonic clock every 0.05 s until the container exits. The CPU time and the run time are of
+the same interval, the first reading to the last, less the reader's own CPU time. The job's record goes onto
+`dc.workload` with them in its source, `cpu_seconds` and `run_seconds`, found by its `kubernetes_job_uid`; the
+simulator calibrates its CPU profiles on them (`services/simulator/simulator/calibration.py`). A job whose
+container is still being read waits, with the jobs after it, for a later poll, never the cluster states; after
+10 s, or with a measurement that is not valid (fewer than two readings, no run time, a counter that went back),
+it goes without one.
+
 ## Decisions
 
 Decisions are made **automatically, by a decider**. The operator can override them from the control panel's

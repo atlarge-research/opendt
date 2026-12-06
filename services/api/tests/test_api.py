@@ -2,7 +2,7 @@
 
 import io
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -33,6 +33,8 @@ def test_status(api):
         "workers": "–",  # a replayed workload: no in-vitro workers
         "scale_mode": "Dry run",
         "automation": "–",
+        "cpu_calibration": "off",
+        "calibration_card": "Accuracy",
     }
 
 
@@ -236,6 +238,7 @@ def test_status_at_start(api, tmp_path, monkeypatch):
     )  # its topology: the twin's at start
     status = {"speed_factor": -1, "calibration": False, "servers": "277 SURF-SARA", "hosts": 277}
     status |= {"workers": "–", "scale_mode": "Dry run", "automation": "–"}
+    status |= {"cpu_calibration": "off", "calibration_card": "Accuracy"}
     status |= {"calibration_factor": 4, "carbon_zone": "NL"}
     assert main.get_status() == status
 
@@ -260,6 +263,29 @@ def test_datacenter_as_observed(api, run_dir):
         main.get_datacenter(start=datetime(2026, 11, 27, 21, 30, 4, tzinfo=UTC), points=1000)
     )
     assert [row["jobs_waiting"] for row in late] == [4, 5]
+
+
+def test_datacenter_the_last_hours_by_the_clock(api, run_dir):
+    now = datetime.now(UTC)
+    rows = [
+        {"timestamp": (now - timedelta(hours=h)).isoformat(), "jobs_waiting": n, "jobs_running": 0}
+        | {"workers": 6, "workers_taking_jobs": 3}
+        for n, h in enumerate((30, 2, 0.01))
+    ]
+    (run_dir / "vitro").mkdir()
+    (run_dir / "vitro" / "observed.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    # the screen's time (the twin's, a day back) does not matter
+    twin_day = {"start": now - timedelta(days=2), "end": now - timedelta(days=1)}
+    recent = data(main.get_datacenter(hours=24, points=1000, **twin_day))
+    # first a row without values at the window's start, so a plot shows the whole window
+    assert [row["jobs_waiting"] for row in recent] == [None, 1, 2]
+    start = datetime.fromisoformat(recent[0]["timestamp"].replace("Z", "+00:00"))
+    assert abs(start - (now - timedelta(hours=24))) < timedelta(minutes=1)
+    # thinned, the row of the window's start stays
+    assert [row["jobs_waiting"] for row in data(main.get_datacenter(hours=24, points=1))] == [
+        None,
+        2,
+    ]
 
 
 def decided(node, action="cordon", reason="idle", dry_run=True, minute=7, **more):

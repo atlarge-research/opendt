@@ -182,7 +182,7 @@
                                 "content": "<div class=\"view\"><div style=\"gap: 12px; font-size: 22px; font-weight: 600\"><img src=\"/public/img/opendt.png\" height=\"36\">OpenDT<span style=\"margin-left: auto; font-size: 14px; font-weight: 400; font-variant-numeric: tabular-nums\" data-time=\"{{twin_time}}\"></span><a class=\"theme\" style=\"padding: 2px 8px; border-radius: 2px; color: inherit; cursor: pointer; white-space: nowrap\"></a></div><div><a data-href=\"/d/opendt-overview?${__url_time_range}&${markers:queryparam}&kiosk\" style=\"padding: 2px 8px; border-radius: 2px; color: inherit; cursor: pointer; white-space: nowrap; background: #3d71d9; color: white\">Dashboard</a><a data-href=\"/d/opendt-topology?${__url_time_range}&${markers:queryparam}&kiosk\" style=\"padding: 2px 8px; border-radius: 2px; color: inherit; cursor: pointer; white-space: nowrap\">Topology</a><a data-href=\"/d/opendt-tutorial?${__url_time_range}&${markers:queryparam}&kiosk\" style=\"padding: 2px 8px; border-radius: 2px; color: inherit; cursor: pointer; white-space: nowrap\">Tutorial</a><a class=\"plots\" style=\"padding: 2px 8px; border-radius: 2px; color: inherit; cursor: pointer; white-space: nowrap; margin-left: auto\">☰ Plots</a></div><div><a data-var=\"window\" data-value=\"week\" style=\"padding: 2px 8px; border-radius: 2px; color: inherit; cursor: pointer; white-space: nowrap\">Week</a><a data-var=\"window\" data-value=\"day\" style=\"padding: 2px 8px; border-radius: 2px; color: inherit; cursor: pointer; white-space: nowrap\">Day</a><a data-var=\"window\" data-value=\"hours\" style=\"padding: 2px 8px; border-radius: 2px; color: inherit; cursor: pointer; white-space: nowrap\">6 h</a><small>Decisions</small><a data-var=\"markers\" data-value=\"on\" style=\"padding: 2px 8px; border-radius: 2px; color: inherit; cursor: pointer; white-space: nowrap\">On</a><a data-var=\"markers\" data-value=\"off\" style=\"padding: 2px 8px; border-radius: 2px; color: inherit; cursor: pointer; white-space: nowrap\">Off</a><small>Interval</small><select data-var=\"period\"><option>minute</option><option>hour</option><option>day</option><option>week</option><option>month</option><option>year</option></select></div></div>",
                                 "defaultContent": "<div class=\"view\"><div style=\"gap: 12px; font-size: 22px; font-weight: 600\"><img src=\"/public/img/opendt.png\" height=\"36\">OpenDT<span style=\"margin-left: auto; font-size: 14px; font-weight: 400; font-variant-numeric: tabular-nums\" data-time=\"\"></span><a class=\"theme\" style=\"padding: 2px 8px; border-radius: 2px; color: inherit; cursor: pointer; white-space: nowrap\"></a></div><div><a data-href=\"/d/opendt-overview?${__url_time_range}&${markers:queryparam}&kiosk\" style=\"padding: 2px 8px; border-radius: 2px; color: inherit; cursor: pointer; white-space: nowrap; background: #3d71d9; color: white\">Dashboard</a><a data-href=\"/d/opendt-topology?${__url_time_range}&${markers:queryparam}&kiosk\" style=\"padding: 2px 8px; border-radius: 2px; color: inherit; cursor: pointer; white-space: nowrap\">Topology</a><a data-href=\"/d/opendt-tutorial?${__url_time_range}&${markers:queryparam}&kiosk\" style=\"padding: 2px 8px; border-radius: 2px; color: inherit; cursor: pointer; white-space: nowrap\">Tutorial</a><a class=\"plots\" style=\"padding: 2px 8px; border-radius: 2px; color: inherit; cursor: pointer; white-space: nowrap; margin-left: auto\">☰ Plots</a></div><div><a data-var=\"window\" data-value=\"week\" style=\"padding: 2px 8px; border-radius: 2px; color: inherit; cursor: pointer; white-space: nowrap\">Week</a><a data-var=\"window\" data-value=\"day\" style=\"padding: 2px 8px; border-radius: 2px; color: inherit; cursor: pointer; white-space: nowrap\">Day</a><a data-var=\"window\" data-value=\"hours\" style=\"padding: 2px 8px; border-radius: 2px; color: inherit; cursor: pointer; white-space: nowrap\">6 h</a><small>Decisions</small><a data-var=\"markers\" data-value=\"on\" style=\"padding: 2px 8px; border-radius: 2px; color: inherit; cursor: pointer; white-space: nowrap\">On</a><a data-var=\"markers\" data-value=\"off\" style=\"padding: 2px 8px; border-radius: 2px; color: inherit; cursor: pointer; white-space: nowrap\">Off</a><small>Interval</small><select data-var=\"period\"><option>minute</option><option>hour</option><option>day</option><option>week</option><option>month</option><option>year</option></select></div></div>",
                                 "styles": ".view { display: flex; flex-direction: column; gap: 8px; font-size: 14px; }\n.view div { display: flex; align-items: center; gap: 4px; }\n.view small { color: #8e8e8e; margin-left: 8px; margin-right: 2px; }\n.view .on { background: #3d71d9; color: white !important; }\n/* narrower on a laptop, so the row stays in its panel */\n.view select { width: auto; min-width: 0; height: 26px; padding: 0 6px; background: transparent; color: inherit;\n  border: 1px solid #8e8e8e; border-radius: 2px; }",
-                                "afterRender": "const week = {\"from\": \"2022-10-06T22:00:00.000Z\", \"to\": \"2022-10-13T22:00:00.000Z\"};\nconst plots = [[\"Datacenter, observed\", [[\"goal-now\", \"Overview\"], [\"goal\", \"Jobs within the goal\"], [\"turnaround\", \"Job turnaround vs. goal\"], [\"observed\", \"Jobs and workers, observed\"]]], [\"Worker usage\", [[\"usage-now\", \"Overview\"], [\"usage\", \"Workers busy and idle\"], [\"usage-share\", \"Worker usage\"], [\"usage-workers\", \"Workers\"]]], [\"Decision maker\", [[\"decision-now\", \"Overview\"], [\"scenarios\", \"Scenarios of the latest evaluation\"], [\"decision-workers\", \"Workers: taking jobs vs. recommended\"], [\"decision-shares\", \"Scenarios within the goal\"]]], [\"Decision maker's recommendations\", [[\"decision-log\", \"Decisions recommended\"]]], [\"Performance\", [[\"scheduling-now\", \"Overview\"], [\"completion\", \"Total runtime\"], [\"queue\", \"Time in queue\"], [\"jobs\", \"Jobs\"], [\"jobs-left\", \"Jobs waiting or running\"], [\"arrivals\", \"Jobs arriving per hour\"]]], [\"Utilization\", [[\"utilization-now\", \"Overview\"], [\"cpu\", \"CPU utilization of the hosts\"], [\"demand\", \"CPU demand vs. capacity\"], [\"cpu-hosts\", \"Hosts per CPU utilization\"], [\"idle-hosts\", \"Idle hosts\"]]], [\"Sustainability\", [[\"energy-now\", \"Overview\"], [\"energy\", \"Energy per period\"], [\"intensity\", \"Carbon intensity\"], [\"idle-power\", \"Power draw of idle hosts\"]]], [\"Twin accuracy\", [[\"accuracy-now\", \"Overview\"], [\"power\", \"Power draw\"], [\"mape\", \"Power draw MAPE per hour\"], [\"r\", \"Calibration parameter r\"], [\"error\", \"Power draw error per hour\"], [\"energy-error\", \"Energy error so far\"]]]];\nconst style = \".opendt-plots { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center;\\n  justify-content: center; background: rgba(0, 0, 0, 0.6); }\\n.opendt-plots > div { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 24px;\\n  color: var(--ink); font-size: 14px; }\\n.opendt-plots section { display: grid; grid-template-columns: repeat(4, auto); gap: 40px; margin: 16px 0 24px; }\\n.opendt-plots label { display: flex; gap: 8px; margin-top: 10px; cursor: pointer; }\\n.opendt-plots button { float: right; background: #3d71d9; color: white; border: 0; border-radius: 2px;\\n  padding: 6px 16px; cursor: pointer; }\";\n// the links as Grafana fills them in now (the time, the markers, ...), again at every refresh\ncontext.element.querySelectorAll('[data-href]').forEach((a) => (a.href = context.grafana.replaceVariables(a.dataset.href)));\n// CSS for what lies outside the panel, added once to the page (the panel renders at every refresh), in the colours\n// of Grafana's theme: var(--panel), var(--canvas), var(--line), and var(--ink)\nconst css = (id, text) => {\n  const { background, border, text: ink } = context.grafana.theme.colors;\n  const theme = ':root { --panel: ' + background.primary + '; --canvas: ' + background.canvas + '; --line: ' + border.medium + '; --ink: ' + ink.primary + ' }\\n';\n  document.getElementById(id) || document.head.insertAdjacentHTML('beforeend', '<style id=\"' + id + '\">' + theme + text + '</style>');\n};\n// none of Grafana's own: no \"Powered by Grafana\" under the screen, no menus over the panels, and no empty box where\n// the menu was (Grafana 12.4's test id; a box with the ⓘ of an untitled panel stays)\nconst grafana = [\n  '[data-testid=\"public-dashboard-footer\"]',\n  '[data-testid$=\"hover-header-container\"]:has([data-testid=\"title-items-container\"]:empty)',\n  'button[aria-label^=\"Menu for panel\"]',\n];\ncss('opendt-grafana', grafana.join(', ') + ' { display: none !important; }');\n// light or dark, as last chosen in this browser; Grafana takes its theme from the address, when the page loads\nconst light = document.body.classList.contains('theme-light');\nconst theme = (name) => {\n  const address = new URL(location.href);\n  address.searchParams.set('theme', name);\n  location.replace(address);\n};\nconst chosen = localStorage.getItem('opendt-theme');\nif (chosen && (chosen === 'light') !== light) theme(chosen);\n// the view: Week, Day, or 6 h, the markers, and the interval show at once on a click, kept in the address; Day and\n// 6 h follow the twin, to its last hours, at every refresh; always Grafana's kiosk mode (no menus, no bars)\nconst address = context.grafana.locationService;\nconst time = context.element.querySelector('[data-time]');\nconst twin = time.dataset.time;\ntime.textContent = twin.slice(0, 16).replace('T', ' ');\n// the time a window shows: Week, the SURF week; Day or 6 h, the twin's last ones, within the week, to its next full\n// hour (the range moves, and the panels ask again, once an hour, not at every window)\nconst range = (window, twin) => {\n  const hours = { day: 24, hours: 6 }[window];\n  if (!hours) return week;\n  const to = Math.ceil(new Date(twin).getTime() / 3600000) * 3600000;\n  const from = Math.max(to - hours * 3600000, new Date(week.from).getTime());\n  return { from, to: from + hours * 3600000 };\n};\nconst shown = (key) => context.grafana.replaceVariables('$' + key);\ncontext.element.querySelectorAll('[data-var]').forEach((choice) => {\n  const { var: key, value } = choice.dataset;\n  if (choice.tagName === 'SELECT') {\n    choice.value = shown(key);\n    choice.onchange = () => address.partial({ ['var-' + key]: choice.value });\n  } else {\n    choice.classList.toggle('on', shown(key) === value);\n    choice.onclick = () => address.partial({ ['var-' + key]: value, ...(key === 'window' ? range(value, twin) : {}) });\n  }\n});\n// the Tutorial at the step last opened in this browser tab (step.js), not back at step 1, which would set the twin anew\nconst last = sessionStorage.getItem('opendt-step');\nconst tutorial = context.element.querySelector('[data-href^=\"/d/opendt-tutorial\"]');\nif (last && tutorial) tutorial.href += '&var-step=' + last;\nif (!('kiosk' in address.getSearchObject())) address.partial({ kiosk: true }, true);\nconst { from = week.from, to = week.to } = address.getSearchObject();\nconst end = Number(to) || Date.parse(to); // the address has milliseconds or an ISO date\nconst wholeWeek = from === week.from && to === week.to; // Day or 6 h before the twin's time was known\nif (twin && shown('window') !== 'week' && (Date.parse(twin) > end || wholeWeek)) {\n  address.partial(range(shown('window'), twin), true);\n}\n// ☀ or ☾, next to the twin's time: the other theme, kept in this browser (light and theme: grafana.js)\nconst toggle = context.element.querySelector('.theme');\ntoggle.textContent = light ? '☾' : '☀';\ntoggle.title = light ? 'Dark' : 'Light';\ntoggle.onclick = () => {\n  localStorage.setItem('opendt-theme', light ? 'dark' : 'light');\n  theme(light ? 'dark' : 'light');\n};\n// ☰ Plots opens the plots of the screen by row, ticked while shown: a tick shows or hides a plot at once, a row's tick\n// all of its plots. The address keeps the hidden plots, so a plot added later shows, even with an old address\nconst hidden = () => context.grafana.replaceVariables('$' + '{hidden:csv}').split(',');\ncss('opendt-plots', style);\nconst tick = (value, label, checked) =>\n  '<label><input type=\"checkbox\" value=\"' + value + '\"' + (checked ? ' checked' : '') + '>' + label + '</label>';\nconst rows = Object.fromEntries(plots.map(([row, shown]) => [row, shown.map(([key]) => key)]));\ncontext.element.onclick = ({ target }) => {\n  if (!target.closest('.plots')) return;\n  const dialog = document.createElement('div');\n  dialog.className = 'opendt-plots';\n  dialog.innerHTML =\n    '<div><b>Plots shown</b><section>' +\n    plots.map(([row, shown]) => '<div>' + tick(row, '<b>' + row + '</b>', false) +\n      shown.map(([key, title]) => tick(key, title, !hidden().includes(key))).join('') + '</div>').join('') +\n    '</section><button>Close</button></div>';\n  const box = (value) => dialog.querySelector('[value=\"' + value + '\"]');\n  // a row's tick: on while all its plots show, a dash while some do\n  const mark = () => Object.entries(rows).forEach(([row, keys]) => {\n    const on = keys.filter((key) => box(key).checked).length;\n    box(row).checked = on === keys.length;\n    box(row).indeterminate = on > 0 && on < keys.length;\n  });\n  mark();\n  dialog.onchange = ({ target }) => {\n    const keys = rows[target.value] ?? [target.value];\n    keys.forEach((key) => (box(key).checked = target.checked));\n    const others = hidden().filter((key) => !keys.includes(key));\n    context.grafana.locationService.partial({ 'var-hidden': target.checked ? others : [...others, ...keys] }, true);\n    mark();\n  };\n  dialog.onclick = ({ target }) => {\n    if (target === dialog || target.tagName === 'BUTTON') dialog.remove();\n  };\n  document.body.append(dialog);\n};\n"
+                                "afterRender": "const week = {\"from\": \"2022-10-06T22:00:00.000Z\", \"to\": \"2022-10-13T22:00:00.000Z\"};\nconst plots = [[\"Datacenter, observed\", [[\"goal-now\", \"Overview\"], [\"goal\", \"Jobs within the goal\"], [\"turnaround\", \"Job turnaround vs. goal\"], [\"observed\", \"Jobs and workers, observed\"]]], [\"Worker usage\", [[\"usage-now\", \"Overview\"], [\"usage\", \"Workers busy and idle\"], [\"usage-share\", \"Worker usage\"], [\"usage-workers\", \"Workers\"]]], [\"Decision maker\", [[\"decision-now\", \"Overview\"], [\"scenarios\", \"Scenarios of the latest evaluation\"], [\"decision-workers\", \"Workers: taking jobs vs. recommended\"], [\"decision-shares\", \"Scenarios within the goal\"]]], [\"Decision maker's recommendations\", [[\"decision-log\", \"Decisions recommended\"]]], [\"Performance\", [[\"scheduling-now\", \"Overview\"], [\"completion\", \"Total runtime\"], [\"queue\", \"Time in queue\"], [\"jobs\", \"Jobs\"], [\"jobs-left\", \"Jobs waiting or running\"], [\"arrivals\", \"Jobs arriving per hour\"]]], [\"Utilization\", [[\"utilization-now\", \"Overview\"], [\"cpu\", \"CPU utilization of the hosts\"], [\"demand\", \"CPU demand vs. capacity\"], [\"cpu-hosts\", \"Hosts per CPU utilization\"], [\"idle-hosts\", \"Idle hosts\"]]], [\"Sustainability\", [[\"energy-now\", \"Overview\"], [\"energy\", \"Energy per period\"], [\"intensity\", \"Carbon intensity\"], [\"idle-power\", \"Power draw of idle hosts\"]]], [\"Twin accuracy\", [[\"accuracy-now\", \"Overview\"], [\"power\", \"Power draw\"], [\"mape\", \"Power draw MAPE per hour\"], [\"r\", \"Calibration parameter r\"], [\"error\", \"Power draw error per hour\"], [\"energy-error\", \"Energy error so far\"]]], [\"CPU calibration\", [[\"cpu-now\", \"Overview\"], [\"cpu-profile\", \"CPU profile of image-batch\"], [\"cpu-jobs\", \"CPU seconds per job, measured vs. modeled\"], [\"cpu-table\", \"Jobs, measured vs. modeled CPU\"]]]];\nconst style = \".opendt-plots { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center;\\n  justify-content: center; background: rgba(0, 0, 0, 0.6); }\\n.opendt-plots > div { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 24px;\\n  color: var(--ink); font-size: 14px; }\\n.opendt-plots section { display: grid; grid-template-columns: repeat(4, auto); gap: 40px; margin: 16px 0 24px; }\\n.opendt-plots label { display: flex; gap: 8px; margin-top: 10px; cursor: pointer; }\\n.opendt-plots button { float: right; background: #3d71d9; color: white; border: 0; border-radius: 2px;\\n  padding: 6px 16px; cursor: pointer; }\";\n// the links as Grafana fills them in now (the time, the markers, ...), again at every refresh\ncontext.element.querySelectorAll('[data-href]').forEach((a) => (a.href = context.grafana.replaceVariables(a.dataset.href)));\n// CSS for what lies outside the panel, added once to the page (the panel renders at every refresh), in the colours\n// of Grafana's theme: var(--panel), var(--canvas), var(--line), and var(--ink)\nconst css = (id, text) => {\n  const { background, border, text: ink } = context.grafana.theme.colors;\n  const theme = ':root { --panel: ' + background.primary + '; --canvas: ' + background.canvas + '; --line: ' + border.medium + '; --ink: ' + ink.primary + ' }\\n';\n  document.getElementById(id) || document.head.insertAdjacentHTML('beforeend', '<style id=\"' + id + '\">' + theme + text + '</style>');\n};\n// none of Grafana's own: no \"Powered by Grafana\" under the screen, no menus over the panels, and no empty box where\n// the menu was (Grafana 12.4's test id; a box with the ⓘ of an untitled panel stays)\nconst grafana = [\n  '[data-testid=\"public-dashboard-footer\"]',\n  '[data-testid$=\"hover-header-container\"]:has([data-testid=\"title-items-container\"]:empty)',\n  'button[aria-label^=\"Menu for panel\"]',\n];\ncss('opendt-grafana', grafana.join(', ') + ' { display: none !important; }');\n// light or dark, as last chosen in this browser; Grafana takes its theme from the address, when the page loads\nconst light = document.body.classList.contains('theme-light');\nconst theme = (name) => {\n  const address = new URL(location.href);\n  address.searchParams.set('theme', name);\n  location.replace(address);\n};\nconst chosen = localStorage.getItem('opendt-theme');\nif (chosen && (chosen === 'light') !== light) theme(chosen);\n// the view: Week, Day, or 6 h, the markers, and the interval show at once on a click, kept in the address; Day and\n// 6 h follow the twin, to its last hours, at every refresh; always Grafana's kiosk mode (no menus, no bars)\nconst address = context.grafana.locationService;\nconst time = context.element.querySelector('[data-time]');\nconst twin = time.dataset.time;\ntime.textContent = twin.slice(0, 16).replace('T', ' ');\n// the time a window shows: Week, the SURF week; Day or 6 h, the twin's last ones, within the week, to its next full\n// hour (the range moves, and the panels ask again, once an hour, not at every window)\nconst range = (window, twin) => {\n  const hours = { day: 24, hours: 6 }[window];\n  if (!hours) return week;\n  const to = Math.ceil(new Date(twin).getTime() / 3600000) * 3600000;\n  const from = Math.max(to - hours * 3600000, new Date(week.from).getTime());\n  return { from, to: from + hours * 3600000 };\n};\nconst shown = (key) => context.grafana.replaceVariables('$' + key);\ncontext.element.querySelectorAll('[data-var]').forEach((choice) => {\n  const { var: key, value } = choice.dataset;\n  if (choice.tagName === 'SELECT') {\n    choice.value = shown(key);\n    choice.onchange = () => address.partial({ ['var-' + key]: choice.value });\n  } else {\n    choice.classList.toggle('on', shown(key) === value);\n    choice.onclick = () => address.partial({ ['var-' + key]: value, ...(key === 'window' ? range(value, twin) : {}) });\n  }\n});\n// the Tutorial at the step last opened in this browser tab (step.js), not back at step 1, which would set the twin anew\nconst last = sessionStorage.getItem('opendt-step');\nconst tutorial = context.element.querySelector('[data-href^=\"/d/opendt-tutorial\"]');\nif (last && tutorial) tutorial.href += '&var-step=' + last;\nif (!('kiosk' in address.getSearchObject())) address.partial({ kiosk: true }, true);\nconst { from = week.from, to = week.to } = address.getSearchObject();\nconst end = Number(to) || Date.parse(to); // the address has milliseconds or an ISO date\nconst wholeWeek = from === week.from && to === week.to; // Day or 6 h before the twin's time was known\nif (twin && shown('window') !== 'week' && (Date.parse(twin) > end || wholeWeek)) {\n  address.partial(range(shown('window'), twin), true);\n}\n// ☀ or ☾, next to the twin's time: the other theme, kept in this browser (light and theme: grafana.js)\nconst toggle = context.element.querySelector('.theme');\ntoggle.textContent = light ? '☾' : '☀';\ntoggle.title = light ? 'Dark' : 'Light';\ntoggle.onclick = () => {\n  localStorage.setItem('opendt-theme', light ? 'dark' : 'light');\n  theme(light ? 'dark' : 'light');\n};\n// ☰ Plots opens the plots of the screen by row, ticked while shown: a tick shows or hides a plot at once, a row's tick\n// all of its plots. The address keeps the hidden plots, so a plot added later shows, even with an old address\nconst hidden = () => context.grafana.replaceVariables('$' + '{hidden:csv}').split(',');\ncss('opendt-plots', style);\nconst tick = (value, label, checked) =>\n  '<label><input type=\"checkbox\" value=\"' + value + '\"' + (checked ? ' checked' : '') + '>' + label + '</label>';\nconst rows = Object.fromEntries(plots.map(([row, shown]) => [row, shown.map(([key]) => key)]));\ncontext.element.onclick = ({ target }) => {\n  if (!target.closest('.plots')) return;\n  const dialog = document.createElement('div');\n  dialog.className = 'opendt-plots';\n  dialog.innerHTML =\n    '<div><b>Plots shown</b><section>' +\n    plots.map(([row, shown]) => '<div>' + tick(row, '<b>' + row + '</b>', false) +\n      shown.map(([key, title]) => tick(key, title, !hidden().includes(key))).join('') + '</div>').join('') +\n    '</section><button>Close</button></div>';\n  const box = (value) => dialog.querySelector('[value=\"' + value + '\"]');\n  // a row's tick: on while all its plots show, a dash while some do\n  const mark = () => Object.entries(rows).forEach(([row, keys]) => {\n    const on = keys.filter((key) => box(key).checked).length;\n    box(row).checked = on === keys.length;\n    box(row).indeterminate = on > 0 && on < keys.length;\n  });\n  mark();\n  dialog.onchange = ({ target }) => {\n    const keys = rows[target.value] ?? [target.value];\n    keys.forEach((key) => (box(key).checked = target.checked));\n    const others = hidden().filter((key) => !keys.includes(key));\n    context.grafana.locationService.partial({ 'var-hidden': target.checked ? others : [...others, ...keys] }, true);\n    mark();\n  };\n  dialog.onclick = ({ target }) => {\n    if (target === dialog || target.tagName === 'BUTTON') dialog.remove();\n  };\n  document.body.append(dialog);\n};\n"
                             },
                             "fieldConfig": {
                                 "defaults": {},
@@ -254,10 +254,10 @@
                         "spec": {
                             "options": {
                                 "renderMode": "everyRow",
-                                "content": "<div class=\"lever\"><small>Datacenter <a>✎</a></small><p data-name=\"Hosts\"><small>Hosts</small><b><i data-key=\"hosts\" data-value=\"{{hosts}}\" data-min=\"1\">{{hosts}}</i></b></p><p data-name=\"Scheduler\"><small>Scheduler</small><b><i data-key=\"scheduler\" data-value=\"{{scheduler}}\" data-choices=\"Mem,CoreMem,ActiveServers,ActiveServersInv,ProvisionedCores,Random\" data-labels=\"Mem|CoreMem|ActiveServers|ActiveServersInv|ProvisionedCores|Random\">{{scheduler}}</i></b></p><a href=\"/d/opendt-topology?kiosk\">Infrastructure →</a></div>",
+                                "content": "<div class=\"lever\" data-cpu=\"{{cpu_calibration}}\"><small>Datacenter <a>✎</a></small><p data-name=\"Hosts\"><small>Hosts</small><b><i data-key=\"hosts\" data-value=\"{{hosts}}\" data-min=\"1\">{{hosts}}</i></b></p><p data-name=\"Scheduler\"><small>Scheduler</small><b><i data-key=\"scheduler\" data-value=\"{{scheduler}}\" data-choices=\"Mem,CoreMem,ActiveServers,ActiveServersInv,ProvisionedCores,Random\" data-labels=\"Mem|CoreMem|ActiveServers|ActiveServersInv|ProvisionedCores|Random\">{{scheduler}}</i></b></p><a href=\"/d/opendt-topology?kiosk\">Infrastructure →</a></div>",
                                 "defaultContent": "<div class=\"lever\"><small>Datacenter</small></div>",
-                                "styles": ".lever { height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 2px;\n  padding: 0 8px; cursor: pointer; }\n.lever small { font-size: 12px; color: #8e8e8e; white-space: nowrap; }\n.lever > small:first-child { margin-bottom: 2px; font-size: 14px; font-weight: 500; color: inherit; }\n.lever p { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 0;\n  line-height: 1.3; }\n.lever b { font-size: 15px; font-weight: 500; white-space: nowrap; }\n.lever > small:last-child { margin: 4px 0 0; font-size: 11px; }\n.lever i { font-style: normal; }\n.lever a { font-size: 11px; color: #8e8e8e; white-space: nowrap; }\n.lever:hover a { color: #6e9fff; }",
-                                "afterRender": "const control = \"http://localhost:3001/api/control\";\nconst style = \".opendt-lever { position: absolute; z-index: 1000; display: flex; flex-direction: column; gap: 6px;\\n  padding: 12px; background: var(--panel); border: 1px solid #3d71d9; border-radius: 2px; color: var(--ink);\\n  font-size: 14px; }\\n.opendt-lever small { font-size: 12px; color: #8e8e8e; margin-top: 4px; }\\n.opendt-lever div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }\\n.opendt-lever button, .opendt-lever input { flex: 1; padding: 6px; background: var(--canvas); color: var(--ink);\\n  border: 1px solid var(--line); border-radius: 2px; font-size: 14px; text-align: center; cursor: pointer; }\\n.opendt-lever input { width: 4em; }\\n.opendt-lever .on, .opendt-lever .apply { background: #3d71d9; border-color: #3d71d9; color: white; }\\n/* the workers, a row each, with the change each takes (scale.js) */\\n.opendt-lever .workers { display: flex; flex-direction: column; gap: 4px; }\\n.opendt-lever .worker span { flex: 1; }\\n.opendt-lever .worker small { margin: 0; }\\n.opendt-lever .worker button { flex: 0 0 7em; padding: 2px 6px; }\\n.opendt-lever button:disabled { opacity: 0.5; cursor: wait; }\\n/* a change sent, until the twin follows it (box.js) */\\n.lever i.pending { padding: 0 4px; border-radius: 2px; background: #3d71d9; color: white;\\n  animation: opendt-pending 1.6s ease-in-out infinite; }\\n@keyframes opendt-pending { 50% { opacity: 0.55; } }\";\n// CSS for what lies outside the panel, added once to the page (the panel renders at every refresh), in the colours\n// of Grafana's theme: var(--panel), var(--canvas), var(--line), and var(--ink)\nconst css = (id, text) => {\n  const { background, border, text: ink } = context.grafana.theme.colors;\n  const theme = ':root { --panel: ' + background.primary + '; --canvas: ' + background.canvas + '; --line: ' + border.medium + '; --ink: ' + ink.primary + ' }\\n';\n  document.getElementById(id) || document.head.insertAdjacentHTML('beforeend', '<style id=\"' + id + '\">' + theme + text + '</style>');\n};\n// a failure, as Grafana's own warning: in kiosk mode, Grafana drops its error toasts on a dashboard\n// (AppNotificationList), so a failed change would say nothing\nconst warn = (text) => System.import('@grafana/runtime')\n  .then((runtime) => runtime.getAppEvents().publish({ type: 'alert-warning', payload: ['OpenDT', text] }))\n  .catch(() => context.grafana.notifyError(['OpenDT', text]));\n// a click opens the box larger, over the screen, with what its levers take; Apply, once confirmed, sends the\n// changes to the twin. Over the screen, the open box outlives the screen's refreshes\nconst box = context.element.querySelector('.lever');\nconst rows = [...box.querySelectorAll('[data-name]')];\nconst levers = [...box.querySelectorAll('[data-key]')];\n// a choice by its label, a number with its thousands separators\nconst label = ({ dataset: { choices, labels } }, value) =>\n  choices ? labels.split('|')[choices.split(',').indexOf(value)] ?? value : Number(value).toLocaleString('en');\n// a change sent, shown (old → new, pulsing in white on blue) until the twin follows it: the hosts and the CO2 zone\n// from its next window, which takes longer with more hosts; kept over page reloads, for 10 minutes at most (a\n// restarted twin may never follow it), and shared by the boxes of every screen\nconst PENDING = 'opendt-pending';\nconst load = () => JSON.parse(sessionStorage.getItem(PENDING) || '{}');\nconst save = (sent) => sessionStorage.setItem(PENDING, JSON.stringify(sent));\nconst same = ({ dataset: { choices } }, a, b) => (choices ? a === b : Number(a) === Number(b));\nconst pending = load();\nlevers.forEach((lever) => {\n  const { key, value } = lever.dataset;\n  const done = pending[key] && (same(lever, pending[key].value, value) || Date.now() - pending[key].at > 600000);\n  if (done) delete pending[key];\n  const sent = key in pending;\n  lever.textContent = label(lever, value) + (sent ? ' → ' + label(lever, pending[key].value) : '');\n  lever.classList.toggle('pending', sent);\n  lever.title = sent ? 'Sent; the twin follows from its next window' : '';\n});\nsave(pending);\ncss('opendt-lever', style);\n// a lever's choices as buttons, or its number\nconst edit = ({ dataset: { key, choices, labels, min = '', max = '', step = 'any' } }, draft) => choices\n  ? choices.split(',').map((c, i) => '<button class=\"choice' + (c === draft[key] ? ' on' : '') + '\" data-key=\"' + key + '\" value=\"' + c + '\">' + labels.split('|')[i] + '</button>').join('')\n  : '<input type=\"number\" data-key=\"' + key + '\" min=\"' + min + '\" max=\"' + max + '\" step=\"' + step + '\" value=\"' + draft[key] + '\">';\nconst open = () => {\n  document.querySelector('.opendt-lever')?.remove();\n  const draft = Object.fromEntries(levers.map(({ dataset: { key, value } }) => [key, value]));\n  const { left, top, width } = (box.closest('section') ?? box).getBoundingClientRect();\n  const big = document.createElement('div');\n  big.className = 'opendt-lever';\n  big.style.cssText = 'left: ' + (left + scrollX) + 'px; top: ' + (top + scrollY) + 'px; width: ' + width + 'px';\n  big.innerHTML =\n    rows.map((row) => '<small>' + row.dataset.name + '</small><div>' + [...row.querySelectorAll('[data-key]')].map((l) => edit(l, draft)).join('to') + '</div>').join('') +\n    '<div><button class=\"apply\">Apply</button><button class=\"cancel\">Cancel</button></div>';\n  big.oninput = ({ target }) => (draft[target.dataset.key] = target.value);\n  big.onclick = async ({ target }) => {\n    const { key } = target.dataset;\n    if (target.classList.contains('choice')) {\n      draft[key] = target.value;\n      big.querySelectorAll('.choice[data-key=\"' + key + '\"]').forEach((c) => c.classList.toggle('on', c === target));\n    }\n    if (target.className === 'cancel') big.remove();\n    if (target.className !== 'apply') return;\n    const changed = levers.filter(({ dataset }) => draft[dataset.key] !== dataset.value);\n    if (!changed.length) return big.remove();\n    // e.g., Hosts: 277 to 300; Range of r: 3-9 to 3-10\n    const text = rows.filter((row) => changed.some((l) => row.contains(l))).map((row) => {\n      const mine = [...row.querySelectorAll('[data-key]')];\n      const values = (value) => mine.map((l) => label(l, value(l))).join('-');\n      return row.dataset.name + ': ' + values((l) => l.dataset.value) + ' to ' + values((l) => draft[l.dataset.key]);\n    });\n    if (!confirm(text.join('; ') + '? The twin follows from its next window.')) return;\n    const change = Object.fromEntries(changed.map(({ dataset: { key, choices } }) => [key, choices ? draft[key] : Number(draft[key])]));\n    try {\n      const response = await fetch(control, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(change) });\n      if (!response.ok) {\n        const { detail } = await response.json();\n        return warn(typeof detail === 'string' ? detail : detail.map((d) => d.msg).join('; '));\n      }\n    } catch {\n      return warn('The twin did not answer; try again');\n    }\n    const sent = load();  // other boxes may have changed it since this one rendered\n    changed.forEach(({ dataset: { key } }) => (sent[key] = { value: draft[key], at: Date.now() }));\n    save(sent);\n    big.remove();\n    context.grafana.notifySuccess(['OpenDT', 'Applied']);\n    context.grafana.refresh();\n  };\n  document.body.append(big);\n};\n// before the twin's first window, a box has no levers yet\nif (levers.length) {\n  box.onclick = ({ target }) => {\n    if (!target.href) open();\n  };\n}\n"
+                                "styles": ".lever { height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 2px;\n  padding: 0 8px; cursor: pointer; }\n.lever small { font-size: 12px; color: #8e8e8e; white-space: nowrap; }\n.lever > small:first-child { margin-bottom: 2px; font-size: 14px; font-weight: 500; color: inherit; }\n.lever p { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 0;\n  line-height: 1.3; }\n.lever b { font-size: 15px; font-weight: 500; white-space: nowrap; }\n.lever > small:last-child { margin: 4px 0 0; font-size: 11px; }\n.lever i { font-style: normal; }\n.lever a { font-size: 11px; color: #8e8e8e; white-space: nowrap; }\n.lever:hover a { color: #6e9fff; }\n.lever[data-cpu=\"on\"] .power { display: none; }",
+                                "afterRender": "const control = \"http://localhost:3001/api/control\";\nconst style = \"/* a box of the power model's calibration, on a twin that calibrates its CPU profiles instead (group) */\\n[data-viz-panel-key]:has(.lever.power[data-cpu=\\\"on\\\"]) { display: none; }\\n.opendt-lever { position: absolute; z-index: 1000; display: flex; flex-direction: column; gap: 6px;\\n  padding: 12px; background: var(--panel); border: 1px solid #3d71d9; border-radius: 2px; color: var(--ink);\\n  font-size: 14px; }\\n.opendt-lever small { font-size: 12px; color: #8e8e8e; margin-top: 4px; }\\n.opendt-lever div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }\\n.opendt-lever button, .opendt-lever input { flex: 1; padding: 6px; background: var(--canvas); color: var(--ink);\\n  border: 1px solid var(--line); border-radius: 2px; font-size: 14px; text-align: center; cursor: pointer; }\\n.opendt-lever input { width: 4em; }\\n.opendt-lever .on, .opendt-lever .apply { background: #3d71d9; border-color: #3d71d9; color: white; }\\n/* the workers, a row each, with the change each takes (scale.js) */\\n.opendt-lever .workers { display: flex; flex-direction: column; gap: 4px; }\\n.opendt-lever .worker span { flex: 1; }\\n.opendt-lever .worker small { margin: 0; }\\n.opendt-lever .worker button { flex: 0 0 7em; padding: 2px 6px; }\\n.opendt-lever button:disabled { opacity: 0.5; cursor: wait; }\\n/* a change sent, until the twin follows it (box.js) */\\n.lever i.pending { padding: 0 4px; border-radius: 2px; background: #3d71d9; color: white;\\n  animation: opendt-pending 1.6s ease-in-out infinite; }\\n@keyframes opendt-pending { 50% { opacity: 0.55; } }\";\n// CSS for what lies outside the panel, added once to the page (the panel renders at every refresh), in the colours\n// of Grafana's theme: var(--panel), var(--canvas), var(--line), and var(--ink)\nconst css = (id, text) => {\n  const { background, border, text: ink } = context.grafana.theme.colors;\n  const theme = ':root { --panel: ' + background.primary + '; --canvas: ' + background.canvas + '; --line: ' + border.medium + '; --ink: ' + ink.primary + ' }\\n';\n  document.getElementById(id) || document.head.insertAdjacentHTML('beforeend', '<style id=\"' + id + '\">' + theme + text + '</style>');\n};\n// a failure, as Grafana's own warning: in kiosk mode, Grafana drops its error toasts on a dashboard\n// (AppNotificationList), so a failed change would say nothing\nconst warn = (text) => System.import('@grafana/runtime')\n  .then((runtime) => runtime.getAppEvents().publish({ type: 'alert-warning', payload: ['OpenDT', text] }))\n  .catch(() => context.grafana.notifyError(['OpenDT', text]));\n// a click opens the box larger, over the screen, with what its levers take; Apply, once confirmed, sends the\n// changes to the twin. Over the screen, the open box outlives the screen's refreshes\nconst box = context.element.querySelector('.lever');\nconst rows = [...box.querySelectorAll('[data-name]')];\nconst levers = [...box.querySelectorAll('[data-key]')];\n// a choice by its label, a number with its thousands separators\nconst label = ({ dataset: { choices, labels } }, value) =>\n  choices ? labels.split('|')[choices.split(',').indexOf(value)] ?? value : Number(value).toLocaleString('en');\n// a change sent, shown (old → new, pulsing in white on blue) until the twin follows it: the hosts and the CO2 zone\n// from its next window, which takes longer with more hosts; kept over page reloads, for 10 minutes at most (a\n// restarted twin may never follow it), and shared by the boxes of every screen\nconst PENDING = 'opendt-pending';\nconst load = () => JSON.parse(sessionStorage.getItem(PENDING) || '{}');\nconst save = (sent) => sessionStorage.setItem(PENDING, JSON.stringify(sent));\nconst same = ({ dataset: { choices } }, a, b) => (choices ? a === b : Number(a) === Number(b));\nconst pending = load();\nlevers.forEach((lever) => {\n  const { key, value } = lever.dataset;\n  const done = pending[key] && (same(lever, pending[key].value, value) || Date.now() - pending[key].at > 600000);\n  if (done) delete pending[key];\n  const sent = key in pending;\n  lever.textContent = label(lever, value) + (sent ? ' → ' + label(lever, pending[key].value) : '');\n  lever.classList.toggle('pending', sent);\n  lever.title = sent ? 'Sent; the twin follows from its next window' : '';\n});\nsave(pending);\ncss('opendt-lever', style);\n// a lever's choices as buttons, or its number\nconst edit = ({ dataset: { key, choices, labels, min = '', max = '', step = 'any' } }, draft) => choices\n  ? choices.split(',').map((c, i) => '<button class=\"choice' + (c === draft[key] ? ' on' : '') + '\" data-key=\"' + key + '\" value=\"' + c + '\">' + labels.split('|')[i] + '</button>').join('')\n  : '<input type=\"number\" data-key=\"' + key + '\" min=\"' + min + '\" max=\"' + max + '\" step=\"' + step + '\" value=\"' + draft[key] + '\">';\nconst open = () => {\n  document.querySelector('.opendt-lever')?.remove();\n  const draft = Object.fromEntries(levers.map(({ dataset: { key, value } }) => [key, value]));\n  const { left, top, width } = (box.closest('section') ?? box).getBoundingClientRect();\n  const big = document.createElement('div');\n  big.className = 'opendt-lever';\n  big.style.cssText = 'left: ' + (left + scrollX) + 'px; top: ' + (top + scrollY) + 'px; width: ' + width + 'px';\n  big.innerHTML =\n    rows.map((row) => '<small>' + row.dataset.name + '</small><div>' + [...row.querySelectorAll('[data-key]')].map((l) => edit(l, draft)).join('to') + '</div>').join('') +\n    '<div><button class=\"apply\">Apply</button><button class=\"cancel\">Cancel</button></div>';\n  big.oninput = ({ target }) => (draft[target.dataset.key] = target.value);\n  big.onclick = async ({ target }) => {\n    const { key } = target.dataset;\n    if (target.classList.contains('choice')) {\n      draft[key] = target.value;\n      big.querySelectorAll('.choice[data-key=\"' + key + '\"]').forEach((c) => c.classList.toggle('on', c === target));\n    }\n    if (target.className === 'cancel') big.remove();\n    if (target.className !== 'apply') return;\n    const changed = levers.filter(({ dataset }) => draft[dataset.key] !== dataset.value);\n    if (!changed.length) return big.remove();\n    // e.g., Hosts: 277 to 300; Range of r: 3-9 to 3-10\n    const text = rows.filter((row) => changed.some((l) => row.contains(l))).map((row) => {\n      const mine = [...row.querySelectorAll('[data-key]')];\n      const values = (value) => mine.map((l) => label(l, value(l))).join('-');\n      return row.dataset.name + ': ' + values((l) => l.dataset.value) + ' to ' + values((l) => draft[l.dataset.key]);\n    });\n    if (!confirm(text.join('; ') + '? The twin follows from its next window.')) return;\n    const change = Object.fromEntries(changed.map(({ dataset: { key, choices } }) => [key, choices ? draft[key] : Number(draft[key])]));\n    try {\n      const response = await fetch(control, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(change) });\n      if (!response.ok) {\n        const { detail } = await response.json();\n        return warn(typeof detail === 'string' ? detail : detail.map((d) => d.msg).join('; '));\n      }\n    } catch {\n      return warn('The twin did not answer; try again');\n    }\n    const sent = load();  // other boxes may have changed it since this one rendered\n    changed.forEach(({ dataset: { key } }) => (sent[key] = { value: draft[key], at: Date.now() }));\n    save(sent);\n    big.remove();\n    context.grafana.notifySuccess(['OpenDT', 'Applied']);\n    context.grafana.refresh();\n  };\n  document.body.append(big);\n};\n// before the twin's first window, a box has no levers yet\nif (levers.length) {\n  box.onclick = ({ target }) => {\n    if (!target.href) open();\n  };\n}\n"
                             },
                             "fieldConfig": {
                                 "defaults": {},
@@ -336,8 +336,8 @@
                                 "renderMode": "everyRow",
                                 "content": "<div class=\"lever\"><small>Workers <a>✎</a></small><p><small>Taking jobs</small><b>{{workers}}</b></p><p><small>Automation</small><b>{{automation}}</b></p><p><small>Mode</small><b data-mode=\"{{scale_mode}}\">{{scale_mode}}</b></p></div>",
                                 "defaultContent": "<div class=\"lever\"><small>Workers</small></div>",
-                                "styles": ".lever { height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 2px;\n  padding: 0 8px; cursor: pointer; }\n.lever small { font-size: 12px; color: #8e8e8e; white-space: nowrap; }\n.lever > small:first-child { margin-bottom: 2px; font-size: 14px; font-weight: 500; color: inherit; }\n.lever p { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 0;\n  line-height: 1.3; }\n.lever b { font-size: 15px; font-weight: 500; white-space: nowrap; }\n.lever > small:last-child { margin: 4px 0 0; font-size: 11px; }\n.lever i { font-style: normal; }\n.lever a { font-size: 11px; color: #8e8e8e; white-space: nowrap; }\n.lever:hover a { color: #6e9fff; }",
-                                "afterRender": "const api = \"http://localhost:3001\";\nconst style = \".opendt-lever { position: absolute; z-index: 1000; display: flex; flex-direction: column; gap: 6px;\\n  padding: 12px; background: var(--panel); border: 1px solid #3d71d9; border-radius: 2px; color: var(--ink);\\n  font-size: 14px; }\\n.opendt-lever small { font-size: 12px; color: #8e8e8e; margin-top: 4px; }\\n.opendt-lever div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }\\n.opendt-lever button, .opendt-lever input { flex: 1; padding: 6px; background: var(--canvas); color: var(--ink);\\n  border: 1px solid var(--line); border-radius: 2px; font-size: 14px; text-align: center; cursor: pointer; }\\n.opendt-lever input { width: 4em; }\\n.opendt-lever .on, .opendt-lever .apply { background: #3d71d9; border-color: #3d71d9; color: white; }\\n/* the workers, a row each, with the change each takes (scale.js) */\\n.opendt-lever .workers { display: flex; flex-direction: column; gap: 4px; }\\n.opendt-lever .worker span { flex: 1; }\\n.opendt-lever .worker small { margin: 0; }\\n.opendt-lever .worker button { flex: 0 0 7em; padding: 2px 6px; }\\n.opendt-lever button:disabled { opacity: 0.5; cursor: wait; }\\n/* a change sent, until the twin follows it (box.js) */\\n.lever i.pending { padding: 0 4px; border-radius: 2px; background: #3d71d9; color: white;\\n  animation: opendt-pending 1.6s ease-in-out infinite; }\\n@keyframes opendt-pending { 50% { opacity: 0.55; } }\";\n// CSS for what lies outside the panel, added once to the page (the panel renders at every refresh), in the colours\n// of Grafana's theme: var(--panel), var(--canvas), var(--line), and var(--ink)\nconst css = (id, text) => {\n  const { background, border, text: ink } = context.grafana.theme.colors;\n  const theme = ':root { --panel: ' + background.primary + '; --canvas: ' + background.canvas + '; --line: ' + border.medium + '; --ink: ' + ink.primary + ' }\\n';\n  document.getElementById(id) || document.head.insertAdjacentHTML('beforeend', '<style id=\"' + id + '\">' + theme + text + '</style>');\n};\n// a failure, as Grafana's own warning: in kiosk mode, Grafana drops its error toasts on a dashboard\n// (AppNotificationList), so a failed change would say nothing\nconst warn = (text) => System.import('@grafana/runtime')\n  .then((runtime) => runtime.getAppEvents().publish({ type: 'alert-warning', payload: ['OpenDT', text] }))\n  .catch(() => context.grafana.notifyError(['OpenDT', text]));\n// the in-vitro datacenter's decisions are made automatically, by a decider; a click opens the box larger, over\n// the screen: the automation's state, to pause or resume it, then the operator's override: each worker as the\n// cluster has it now, with its own change (cordon or uncordon it), one worker fewer or more as the rules pick it,\n// and Reset all (uncordon every Ready but cordoned worker). An override always applies, and holds automation for a\n// while, so it does not undo it. In a dry run, dc-vitro only logs the kubectl commands; either way it records\n// each decision, with who made it, also a failure\nconst box = context.element.querySelector('.lever');\nconst mode = box.querySelector('[data-mode]');\ncss('opendt-lever', style);\nconst said = async (response) => {\n  const body = await response.json();\n  if (response.ok) return body;\n  const { detail } = body;\n  throw new Error(typeof detail === 'string' ? detail : detail.map((d) => d.msg).join('; '));\n};\nconst ask = (path, body, method = 'POST') => fetch(api + path, body\n  ? { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }\n  : undefined).then(said);\nconst clock = (iso) => new Date(iso).toLocaleTimeString();\n// the automation as a person reads it, e.g., On, by queue-policy; Held until 20:15:00, after a manual change\nconst automation = ({ enabled, decider, held_until, cooling_until }) =>\n  !enabled ? 'Paused: decisions are only manual'\n    : (held_until ? 'Held until ' + clock(held_until) + ', after a manual change'\n      : cooling_until ? 'Cooling down until ' + clock(cooling_until) + ', after a change'\n        : 'On') + (decider ? ', by ' + decider : ', no decider in process (an external one decides through the API)');\n// a worker as a row: its name, its state and jobs, and the change it takes\nconst state = ({ ready, schedulable, jobs }) =>\n  (ready ? (schedulable ? 'Taking jobs' : 'Cordoned') : 'Not ready' + (schedulable ? '' : ', cordoned')) +\n  ' · ' + (jobs ? jobs + (jobs === 1 ? ' job' : ' jobs') : 'idle');\nconst row = (worker) => '<div class=\"worker\"><span>' + worker.name + '</span><small>' + state(worker) + '</small>' +\n  '<button data-direction=\"' + (worker.schedulable ? 'down' : 'up') + '\" data-node=\"' + worker.name + '\">' +\n  (worker.schedulable ? 'Cordon' : 'Uncordon') + '</button></div>';\n// what a decision did, e.g., Cordoned cloud1, idle; Dry run: would cordon cloud1, idle; or why it did not\nconst outcome = (decision) => {\n  const { action, node, reason, dry_run, error, confirmed, refused } = decision;\n  if (refused) return [false, 'Refused: ' + refused];\n  if (error) return [false, action + ' ' + (node || '') + ' failed: ' + error];\n  if (!node) return [false, 'No worker to ' + action + ': ' + reason];\n  if (confirmed === false) return [false, action + ' ' + node + ' ran, but the node is not ' + action + 'ed'];\n  const done = dry_run ? 'Dry run: would ' + action : action[0].toUpperCase() + action.slice(1) + 'ed';\n  return [true, done + ' ' + node + ', ' + reason];\n};\nconst report = (decisions) => {\n  const outcomes = decisions.map(outcome);\n  const good = outcomes.filter(([ok]) => ok).map(([, text]) => text);\n  outcomes.filter(([ok]) => !ok).forEach(([, text]) => warn(text));\n  if (good.length) context.grafana.notifySuccess(['OpenDT', good.join('; ')]);\n};\nconst open = () => {\n  document.querySelector('.opendt-lever')?.remove();\n  const dry = mode.dataset.mode !== 'Live';\n  const { left, top, width } = (box.closest('section') ?? box).getBoundingClientRect();\n  const big = document.createElement('div');\n  big.className = 'opendt-lever';\n  big.style.cssText = 'left: ' + (left + scrollX) + 'px; top: ' + (top + scrollY) + 'px; width: ' + Math.max(width, 380) + 'px';\n  big.innerHTML =\n    '<small>Automation</small><div class=\"worker\"><span class=\"automation\">Reading…</span>' +\n    '<button class=\"switch\" disabled>Pause</button></div>' +\n    '<small class=\"hold\">Manual override</small>' +\n    '<section class=\"workers\"><small>Reading the cluster…</small></section>' +\n    '<small>One fewer: an idle worker, else the one with the fewest jobs (they run to the end)</small>' +\n    '<div><button data-direction=\"down\">− Cordon one</button></div>' +\n    '<small>One more: an idle cordoned worker, else any cordoned one</small>' +\n    '<div><button data-direction=\"up\">+ Uncordon one</button></div>' +\n    '<small>Every worker that is ready taking jobs again</small>' +\n    '<div><button data-reset=\"all\">Reset all</button></div>' +\n    (dry ? '<small>Dry run: dc-vitro only logs the kubectl commands</small>' : '') +\n    '<div><button class=\"cancel\">Cancel</button></div>';\n  const list = big.querySelector('.workers');\n  const toggle = big.querySelector('.switch');\n  const shown = (status) => {\n    big.querySelector('.automation').textContent = automation(status);\n    big.querySelector('.hold').textContent = 'Manual override: holds automation for ' + status.manual_hold_minutes + ' min';\n    toggle.textContent = status.enabled ? 'Pause' : 'Resume';\n    toggle.dataset.enabled = status.enabled;\n    toggle.disabled = false;\n  };\n  ask('/api/scale/automation').then(shown)\n    .catch((error) => (big.querySelector('.automation').textContent = error.message));\n  ask('/api/workers')\n    .then(({ data }) => (list.innerHTML = data.length ? data.map(row).join('') : '<small>No workers</small>'))\n    .catch((error) => (list.innerHTML = '<small>' + error.message + '</small>'));\n  const buttons = () => big.querySelectorAll('button[data-direction], button[data-reset], button.switch');\n  big.onclick = async ({ target }) => {\n    if (target.className === 'cancel') return big.remove();\n    const { direction, node, reset } = target.dataset;\n    const switching = target.classList.contains('switch');\n    if (!(direction || reset || switching) || target.disabled) return;\n    if (switching) {\n      const enabled = target.dataset.enabled !== 'true';\n      if (!confirm((enabled ? 'Resume' : 'Pause') + ' automated decisions?' + (enabled ? '' : ' Only manual ones apply then.'))) return;\n      try {\n        shown(await ask('/api/scale/automation', { enabled }, 'PUT'));\n        context.grafana.notifySuccess(['OpenDT', 'Automation ' + (enabled ? 'resumed' : 'paused')]);\n        context.grafana.refresh();\n      } catch (error) {\n        warn(error instanceof TypeError ? 'The twin did not answer; try again' : error.message);\n      }\n      return;\n    }\n    const what = reset\n      ? 'Uncordon every worker that is ready but cordoned'\n      : (direction === 'down' ? 'Cordon ' : 'Uncordon ') + (node || 'one worker');\n    if (!confirm(what + '? A manual override, it holds automation.' + (dry ? ' Dry run: only logged.' : ''))) return;\n    // one decision at a time: a second click would pick from the same state; the same id if it is sent again\n    buttons().forEach((b) => (b.disabled = true));\n    const decision = { action: reset ? 'reset' : direction, decider: 'operator', by: 'Manual', request_id: crypto.randomUUID?.() ?? Date.now() + '-' + Math.random().toString(36).slice(2) };\n    if (node) decision.node = node;\n    try {\n      const { data } = await ask('/api/scale', decision);\n      reset && !data.length ? context.grafana.notifySuccess(['OpenDT', 'Reset: no worker was cordoned']) : report(data);\n      big.remove();\n      context.grafana.refresh();\n    } catch (error) {\n      warn(error instanceof TypeError ? 'The twin did not answer; try again' : error.message);\n      buttons().forEach((b) => (b.disabled = false));\n      context.grafana.refresh();  // a failed change is recorded too, for the Decisions log\n    }\n  };\n  document.body.append(big);\n};\n// before the status answers, the box has no values yet\nif (mode) {\n  box.onclick = ({ target }) => {\n    if (!target.href) open();\n  };\n}\n"
+                                "styles": ".lever { height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 2px;\n  padding: 0 8px; cursor: pointer; }\n.lever small { font-size: 12px; color: #8e8e8e; white-space: nowrap; }\n.lever > small:first-child { margin-bottom: 2px; font-size: 14px; font-weight: 500; color: inherit; }\n.lever p { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 0;\n  line-height: 1.3; }\n.lever b { font-size: 15px; font-weight: 500; white-space: nowrap; }\n.lever > small:last-child { margin: 4px 0 0; font-size: 11px; }\n.lever i { font-style: normal; }\n.lever a { font-size: 11px; color: #8e8e8e; white-space: nowrap; }\n.lever:hover a { color: #6e9fff; }\n.lever[data-cpu=\"on\"] .power { display: none; }",
+                                "afterRender": "const api = \"http://localhost:3001\";\nconst style = \"/* a box of the power model's calibration, on a twin that calibrates its CPU profiles instead (group) */\\n[data-viz-panel-key]:has(.lever.power[data-cpu=\\\"on\\\"]) { display: none; }\\n.opendt-lever { position: absolute; z-index: 1000; display: flex; flex-direction: column; gap: 6px;\\n  padding: 12px; background: var(--panel); border: 1px solid #3d71d9; border-radius: 2px; color: var(--ink);\\n  font-size: 14px; }\\n.opendt-lever small { font-size: 12px; color: #8e8e8e; margin-top: 4px; }\\n.opendt-lever div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }\\n.opendt-lever button, .opendt-lever input { flex: 1; padding: 6px; background: var(--canvas); color: var(--ink);\\n  border: 1px solid var(--line); border-radius: 2px; font-size: 14px; text-align: center; cursor: pointer; }\\n.opendt-lever input { width: 4em; }\\n.opendt-lever .on, .opendt-lever .apply { background: #3d71d9; border-color: #3d71d9; color: white; }\\n/* the workers, a row each, with the change each takes (scale.js) */\\n.opendt-lever .workers { display: flex; flex-direction: column; gap: 4px; }\\n.opendt-lever .worker span { flex: 1; }\\n.opendt-lever .worker small { margin: 0; }\\n.opendt-lever .worker button { flex: 0 0 7em; padding: 2px 6px; }\\n.opendt-lever button:disabled { opacity: 0.5; cursor: wait; }\\n/* a change sent, until the twin follows it (box.js) */\\n.lever i.pending { padding: 0 4px; border-radius: 2px; background: #3d71d9; color: white;\\n  animation: opendt-pending 1.6s ease-in-out infinite; }\\n@keyframes opendt-pending { 50% { opacity: 0.55; } }\";\n// CSS for what lies outside the panel, added once to the page (the panel renders at every refresh), in the colours\n// of Grafana's theme: var(--panel), var(--canvas), var(--line), and var(--ink)\nconst css = (id, text) => {\n  const { background, border, text: ink } = context.grafana.theme.colors;\n  const theme = ':root { --panel: ' + background.primary + '; --canvas: ' + background.canvas + '; --line: ' + border.medium + '; --ink: ' + ink.primary + ' }\\n';\n  document.getElementById(id) || document.head.insertAdjacentHTML('beforeend', '<style id=\"' + id + '\">' + theme + text + '</style>');\n};\n// a failure, as Grafana's own warning: in kiosk mode, Grafana drops its error toasts on a dashboard\n// (AppNotificationList), so a failed change would say nothing\nconst warn = (text) => System.import('@grafana/runtime')\n  .then((runtime) => runtime.getAppEvents().publish({ type: 'alert-warning', payload: ['OpenDT', text] }))\n  .catch(() => context.grafana.notifyError(['OpenDT', text]));\n// the in-vitro datacenter's decisions are made automatically, by a decider; a click opens the box larger, over\n// the screen: the automation's state, to pause or resume it, then the operator's override: each worker as the\n// cluster has it now, with its own change (cordon or uncordon it), one worker fewer or more as the rules pick it,\n// and Reset all (uncordon every Ready but cordoned worker). An override always applies, and holds automation for a\n// while, so it does not undo it. In a dry run, dc-vitro only logs the kubectl commands; either way it records\n// each decision, with who made it, also a failure\nconst box = context.element.querySelector('.lever');\nconst mode = box.querySelector('[data-mode]');\ncss('opendt-lever', style);\nconst said = async (response) => {\n  const body = await response.json();\n  if (response.ok) return body;\n  const { detail } = body;\n  throw new Error(typeof detail === 'string' ? detail : detail.map((d) => d.msg).join('; '));\n};\nconst ask = (path, body, method = 'POST') => fetch(api + path, body\n  ? { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }\n  : undefined).then(said);\nconst clock = (iso) => new Date(iso).toLocaleTimeString();\n// the automation as a person reads it, e.g., On, by queue-policy; Held until 20:15:00, after a manual change\nconst automation = ({ enabled, decider, held_until, cooling_until }) =>\n  !enabled ? 'Paused: decisions are only manual'\n    : (held_until ? 'Held until ' + clock(held_until) + ', after a manual change'\n      : cooling_until ? 'Cooling down until ' + clock(cooling_until) + ', after a change'\n        : 'On') + (decider ? ', by ' + decider : ', no decider in process (an external one decides through the API)');\n// a worker as a row: its name, its state and jobs, and the change it takes\nconst state = ({ ready, schedulable, jobs }) =>\n  (ready ? (schedulable ? 'Taking jobs' : 'Cordoned') : 'Not ready' + (schedulable ? '' : ', cordoned')) +\n  ' · ' + (jobs ? jobs + (jobs === 1 ? ' job' : ' jobs') : 'idle');\nconst row = (worker) => '<div class=\"worker\"><span>' + worker.name + '</span><small>' + state(worker) + '</small>' +\n  '<button data-direction=\"' + (worker.schedulable ? 'down' : 'up') + '\" data-node=\"' + worker.name + '\">' +\n  (worker.schedulable ? 'Cordon' : 'Uncordon') + '</button></div>';\n// what a decision did, e.g., Cordoned cloud1, idle; Dry run: would cordon cloud1, idle; or why it did not\nconst outcome = (decision) => {\n  const { action, node, reason, dry_run, error, confirmed, refused } = decision;\n  if (refused) return [false, 'Refused: ' + refused];\n  if (error) return [false, action + ' ' + (node || '') + ' failed: ' + error];\n  if (!node) return [false, 'No worker to ' + action + ': ' + reason];\n  if (confirmed === false) return [false, action + ' ' + node + ' ran, but the node is not ' + action + 'ed'];\n  const done = dry_run ? 'Dry run: would ' + action : action[0].toUpperCase() + action.slice(1) + 'ed';\n  return [true, done + ' ' + node + ', ' + reason];\n};\nconst report = (decisions) => {\n  const outcomes = decisions.map(outcome);\n  const good = outcomes.filter(([ok]) => ok).map(([, text]) => text);\n  outcomes.filter(([ok]) => !ok).forEach(([, text]) => warn(text));\n  if (good.length) context.grafana.notifySuccess(['OpenDT', good.join('; ')]);\n};\nconst open = () => {\n  document.querySelector('.opendt-lever')?.remove();\n  const dry = mode.dataset.mode !== 'Live';\n  const { left, top, width } = (box.closest('section') ?? box).getBoundingClientRect();\n  const big = document.createElement('div');\n  big.className = 'opendt-lever';\n  big.style.cssText = 'left: ' + (left + scrollX) + 'px; top: ' + (top + scrollY) + 'px; width: ' + Math.max(width, 380) + 'px';\n  big.innerHTML =\n    '<small>Automation</small><div class=\"worker\"><span class=\"automation\">Reading…</span>' +\n    '<button class=\"switch\" disabled>Pause</button></div>' +\n    '<small class=\"hold\">Manual override</small>' +\n    '<section class=\"workers\"><small>Reading the cluster…</small></section>' +\n    '<small>One fewer: an idle worker, else the one with the fewest jobs (they run to the end)</small>' +\n    '<div><button data-direction=\"down\">− Cordon one</button></div>' +\n    '<small>One more: an idle cordoned worker, else any cordoned one</small>' +\n    '<div><button data-direction=\"up\">+ Uncordon one</button></div>' +\n    '<small>Every worker that is ready taking jobs again</small>' +\n    '<div><button data-reset=\"all\">Reset all</button></div>' +\n    (dry ? '<small>Dry run: dc-vitro only logs the kubectl commands</small>' : '') +\n    '<div><button class=\"cancel\">Cancel</button></div>';\n  const list = big.querySelector('.workers');\n  const toggle = big.querySelector('.switch');\n  const shown = (status) => {\n    big.querySelector('.automation').textContent = automation(status);\n    big.querySelector('.hold').textContent = 'Manual override: holds automation for ' + status.manual_hold_minutes + ' min';\n    toggle.textContent = status.enabled ? 'Pause' : 'Resume';\n    toggle.dataset.enabled = status.enabled;\n    toggle.disabled = false;\n  };\n  ask('/api/scale/automation').then(shown)\n    .catch((error) => (big.querySelector('.automation').textContent = error.message));\n  ask('/api/workers')\n    .then(({ data }) => (list.innerHTML = data.length ? data.map(row).join('') : '<small>No workers</small>'))\n    .catch((error) => (list.innerHTML = '<small>' + error.message + '</small>'));\n  const buttons = () => big.querySelectorAll('button[data-direction], button[data-reset], button.switch');\n  big.onclick = async ({ target }) => {\n    if (target.className === 'cancel') return big.remove();\n    const { direction, node, reset } = target.dataset;\n    const switching = target.classList.contains('switch');\n    if (!(direction || reset || switching) || target.disabled) return;\n    if (switching) {\n      const enabled = target.dataset.enabled !== 'true';\n      if (!confirm((enabled ? 'Resume' : 'Pause') + ' automated decisions?' + (enabled ? '' : ' Only manual ones apply then.'))) return;\n      try {\n        shown(await ask('/api/scale/automation', { enabled }, 'PUT'));\n        context.grafana.notifySuccess(['OpenDT', 'Automation ' + (enabled ? 'resumed' : 'paused')]);\n        context.grafana.refresh();\n      } catch (error) {\n        warn(error instanceof TypeError ? 'The twin did not answer; try again' : error.message);\n      }\n      return;\n    }\n    const what = reset\n      ? 'Uncordon every worker that is ready but cordoned'\n      : (direction === 'down' ? 'Cordon ' : 'Uncordon ') + (node || 'one worker');\n    if (!confirm(what + '? A manual override, it holds automation.' + (dry ? ' Dry run: only logged.' : ''))) return;\n    // one decision at a time: a second click would pick from the same state; the same id if it is sent again\n    buttons().forEach((b) => (b.disabled = true));\n    const decision = { action: reset ? 'reset' : direction, decider: 'operator', by: 'Manual', request_id: crypto.randomUUID?.() ?? Date.now() + '-' + Math.random().toString(36).slice(2) };\n    if (node) decision.node = node;\n    try {\n      const { data } = await ask('/api/scale', decision);\n      reset && !data.length ? context.grafana.notifySuccess(['OpenDT', 'Reset: no worker was cordoned']) : report(data);\n      big.remove();\n      context.grafana.refresh();\n    } catch (error) {\n      warn(error instanceof TypeError ? 'The twin did not answer; try again' : error.message);\n      buttons().forEach((b) => (b.disabled = false));\n      context.grafana.refresh();  // a failed change is recorded too, for the Decisions log\n    }\n  };\n  document.body.append(big);\n};\n// before the status answers, the box has no values yet\nif (mode) {\n  box.onclick = ({ target }) => {\n    if (!target.href) open();\n  };\n}\n"
                             },
                             "fieldConfig": {
                                 "defaults": {},
@@ -404,10 +404,10 @@
                         "spec": {
                             "options": {
                                 "renderMode": "everyRow",
-                                "content": "<div class=\"lever\"><small>Grid <a>✎</a></small><p data-name=\"CO₂ zone\"><small>CO₂ zone</small><b><i data-key=\"carbon_zone\" data-value=\"{{carbon_zone}}\" data-choices=\"NL,PL,DE,RO\" data-labels=\"NL|PL|DE|RO\">{{carbon_zone}}</i></b></p></div>",
+                                "content": "<div class=\"lever\" data-cpu=\"{{cpu_calibration}}\"><small>Grid <a>✎</a></small><p data-name=\"CO₂ zone\"><small>CO₂ zone</small><b><i data-key=\"carbon_zone\" data-value=\"{{carbon_zone}}\" data-choices=\"NL,PL,DE,RO\" data-labels=\"NL|PL|DE|RO\">{{carbon_zone}}</i></b></p></div>",
                                 "defaultContent": "<div class=\"lever\"><small>Grid</small></div>",
-                                "styles": ".lever { height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 2px;\n  padding: 0 8px; cursor: pointer; }\n.lever small { font-size: 12px; color: #8e8e8e; white-space: nowrap; }\n.lever > small:first-child { margin-bottom: 2px; font-size: 14px; font-weight: 500; color: inherit; }\n.lever p { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 0;\n  line-height: 1.3; }\n.lever b { font-size: 15px; font-weight: 500; white-space: nowrap; }\n.lever > small:last-child { margin: 4px 0 0; font-size: 11px; }\n.lever i { font-style: normal; }\n.lever a { font-size: 11px; color: #8e8e8e; white-space: nowrap; }\n.lever:hover a { color: #6e9fff; }",
-                                "afterRender": "const control = \"http://localhost:3001/api/control\";\nconst style = \".opendt-lever { position: absolute; z-index: 1000; display: flex; flex-direction: column; gap: 6px;\\n  padding: 12px; background: var(--panel); border: 1px solid #3d71d9; border-radius: 2px; color: var(--ink);\\n  font-size: 14px; }\\n.opendt-lever small { font-size: 12px; color: #8e8e8e; margin-top: 4px; }\\n.opendt-lever div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }\\n.opendt-lever button, .opendt-lever input { flex: 1; padding: 6px; background: var(--canvas); color: var(--ink);\\n  border: 1px solid var(--line); border-radius: 2px; font-size: 14px; text-align: center; cursor: pointer; }\\n.opendt-lever input { width: 4em; }\\n.opendt-lever .on, .opendt-lever .apply { background: #3d71d9; border-color: #3d71d9; color: white; }\\n/* the workers, a row each, with the change each takes (scale.js) */\\n.opendt-lever .workers { display: flex; flex-direction: column; gap: 4px; }\\n.opendt-lever .worker span { flex: 1; }\\n.opendt-lever .worker small { margin: 0; }\\n.opendt-lever .worker button { flex: 0 0 7em; padding: 2px 6px; }\\n.opendt-lever button:disabled { opacity: 0.5; cursor: wait; }\\n/* a change sent, until the twin follows it (box.js) */\\n.lever i.pending { padding: 0 4px; border-radius: 2px; background: #3d71d9; color: white;\\n  animation: opendt-pending 1.6s ease-in-out infinite; }\\n@keyframes opendt-pending { 50% { opacity: 0.55; } }\";\n// CSS for what lies outside the panel, added once to the page (the panel renders at every refresh), in the colours\n// of Grafana's theme: var(--panel), var(--canvas), var(--line), and var(--ink)\nconst css = (id, text) => {\n  const { background, border, text: ink } = context.grafana.theme.colors;\n  const theme = ':root { --panel: ' + background.primary + '; --canvas: ' + background.canvas + '; --line: ' + border.medium + '; --ink: ' + ink.primary + ' }\\n';\n  document.getElementById(id) || document.head.insertAdjacentHTML('beforeend', '<style id=\"' + id + '\">' + theme + text + '</style>');\n};\n// a failure, as Grafana's own warning: in kiosk mode, Grafana drops its error toasts on a dashboard\n// (AppNotificationList), so a failed change would say nothing\nconst warn = (text) => System.import('@grafana/runtime')\n  .then((runtime) => runtime.getAppEvents().publish({ type: 'alert-warning', payload: ['OpenDT', text] }))\n  .catch(() => context.grafana.notifyError(['OpenDT', text]));\n// a click opens the box larger, over the screen, with what its levers take; Apply, once confirmed, sends the\n// changes to the twin. Over the screen, the open box outlives the screen's refreshes\nconst box = context.element.querySelector('.lever');\nconst rows = [...box.querySelectorAll('[data-name]')];\nconst levers = [...box.querySelectorAll('[data-key]')];\n// a choice by its label, a number with its thousands separators\nconst label = ({ dataset: { choices, labels } }, value) =>\n  choices ? labels.split('|')[choices.split(',').indexOf(value)] ?? value : Number(value).toLocaleString('en');\n// a change sent, shown (old → new, pulsing in white on blue) until the twin follows it: the hosts and the CO2 zone\n// from its next window, which takes longer with more hosts; kept over page reloads, for 10 minutes at most (a\n// restarted twin may never follow it), and shared by the boxes of every screen\nconst PENDING = 'opendt-pending';\nconst load = () => JSON.parse(sessionStorage.getItem(PENDING) || '{}');\nconst save = (sent) => sessionStorage.setItem(PENDING, JSON.stringify(sent));\nconst same = ({ dataset: { choices } }, a, b) => (choices ? a === b : Number(a) === Number(b));\nconst pending = load();\nlevers.forEach((lever) => {\n  const { key, value } = lever.dataset;\n  const done = pending[key] && (same(lever, pending[key].value, value) || Date.now() - pending[key].at > 600000);\n  if (done) delete pending[key];\n  const sent = key in pending;\n  lever.textContent = label(lever, value) + (sent ? ' → ' + label(lever, pending[key].value) : '');\n  lever.classList.toggle('pending', sent);\n  lever.title = sent ? 'Sent; the twin follows from its next window' : '';\n});\nsave(pending);\ncss('opendt-lever', style);\n// a lever's choices as buttons, or its number\nconst edit = ({ dataset: { key, choices, labels, min = '', max = '', step = 'any' } }, draft) => choices\n  ? choices.split(',').map((c, i) => '<button class=\"choice' + (c === draft[key] ? ' on' : '') + '\" data-key=\"' + key + '\" value=\"' + c + '\">' + labels.split('|')[i] + '</button>').join('')\n  : '<input type=\"number\" data-key=\"' + key + '\" min=\"' + min + '\" max=\"' + max + '\" step=\"' + step + '\" value=\"' + draft[key] + '\">';\nconst open = () => {\n  document.querySelector('.opendt-lever')?.remove();\n  const draft = Object.fromEntries(levers.map(({ dataset: { key, value } }) => [key, value]));\n  const { left, top, width } = (box.closest('section') ?? box).getBoundingClientRect();\n  const big = document.createElement('div');\n  big.className = 'opendt-lever';\n  big.style.cssText = 'left: ' + (left + scrollX) + 'px; top: ' + (top + scrollY) + 'px; width: ' + width + 'px';\n  big.innerHTML =\n    rows.map((row) => '<small>' + row.dataset.name + '</small><div>' + [...row.querySelectorAll('[data-key]')].map((l) => edit(l, draft)).join('to') + '</div>').join('') +\n    '<div><button class=\"apply\">Apply</button><button class=\"cancel\">Cancel</button></div>';\n  big.oninput = ({ target }) => (draft[target.dataset.key] = target.value);\n  big.onclick = async ({ target }) => {\n    const { key } = target.dataset;\n    if (target.classList.contains('choice')) {\n      draft[key] = target.value;\n      big.querySelectorAll('.choice[data-key=\"' + key + '\"]').forEach((c) => c.classList.toggle('on', c === target));\n    }\n    if (target.className === 'cancel') big.remove();\n    if (target.className !== 'apply') return;\n    const changed = levers.filter(({ dataset }) => draft[dataset.key] !== dataset.value);\n    if (!changed.length) return big.remove();\n    // e.g., Hosts: 277 to 300; Range of r: 3-9 to 3-10\n    const text = rows.filter((row) => changed.some((l) => row.contains(l))).map((row) => {\n      const mine = [...row.querySelectorAll('[data-key]')];\n      const values = (value) => mine.map((l) => label(l, value(l))).join('-');\n      return row.dataset.name + ': ' + values((l) => l.dataset.value) + ' to ' + values((l) => draft[l.dataset.key]);\n    });\n    if (!confirm(text.join('; ') + '? The twin follows from its next window.')) return;\n    const change = Object.fromEntries(changed.map(({ dataset: { key, choices } }) => [key, choices ? draft[key] : Number(draft[key])]));\n    try {\n      const response = await fetch(control, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(change) });\n      if (!response.ok) {\n        const { detail } = await response.json();\n        return warn(typeof detail === 'string' ? detail : detail.map((d) => d.msg).join('; '));\n      }\n    } catch {\n      return warn('The twin did not answer; try again');\n    }\n    const sent = load();  // other boxes may have changed it since this one rendered\n    changed.forEach(({ dataset: { key } }) => (sent[key] = { value: draft[key], at: Date.now() }));\n    save(sent);\n    big.remove();\n    context.grafana.notifySuccess(['OpenDT', 'Applied']);\n    context.grafana.refresh();\n  };\n  document.body.append(big);\n};\n// before the twin's first window, a box has no levers yet\nif (levers.length) {\n  box.onclick = ({ target }) => {\n    if (!target.href) open();\n  };\n}\n"
+                                "styles": ".lever { height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 2px;\n  padding: 0 8px; cursor: pointer; }\n.lever small { font-size: 12px; color: #8e8e8e; white-space: nowrap; }\n.lever > small:first-child { margin-bottom: 2px; font-size: 14px; font-weight: 500; color: inherit; }\n.lever p { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 0;\n  line-height: 1.3; }\n.lever b { font-size: 15px; font-weight: 500; white-space: nowrap; }\n.lever > small:last-child { margin: 4px 0 0; font-size: 11px; }\n.lever i { font-style: normal; }\n.lever a { font-size: 11px; color: #8e8e8e; white-space: nowrap; }\n.lever:hover a { color: #6e9fff; }\n.lever[data-cpu=\"on\"] .power { display: none; }",
+                                "afterRender": "const control = \"http://localhost:3001/api/control\";\nconst style = \"/* a box of the power model's calibration, on a twin that calibrates its CPU profiles instead (group) */\\n[data-viz-panel-key]:has(.lever.power[data-cpu=\\\"on\\\"]) { display: none; }\\n.opendt-lever { position: absolute; z-index: 1000; display: flex; flex-direction: column; gap: 6px;\\n  padding: 12px; background: var(--panel); border: 1px solid #3d71d9; border-radius: 2px; color: var(--ink);\\n  font-size: 14px; }\\n.opendt-lever small { font-size: 12px; color: #8e8e8e; margin-top: 4px; }\\n.opendt-lever div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }\\n.opendt-lever button, .opendt-lever input { flex: 1; padding: 6px; background: var(--canvas); color: var(--ink);\\n  border: 1px solid var(--line); border-radius: 2px; font-size: 14px; text-align: center; cursor: pointer; }\\n.opendt-lever input { width: 4em; }\\n.opendt-lever .on, .opendt-lever .apply { background: #3d71d9; border-color: #3d71d9; color: white; }\\n/* the workers, a row each, with the change each takes (scale.js) */\\n.opendt-lever .workers { display: flex; flex-direction: column; gap: 4px; }\\n.opendt-lever .worker span { flex: 1; }\\n.opendt-lever .worker small { margin: 0; }\\n.opendt-lever .worker button { flex: 0 0 7em; padding: 2px 6px; }\\n.opendt-lever button:disabled { opacity: 0.5; cursor: wait; }\\n/* a change sent, until the twin follows it (box.js) */\\n.lever i.pending { padding: 0 4px; border-radius: 2px; background: #3d71d9; color: white;\\n  animation: opendt-pending 1.6s ease-in-out infinite; }\\n@keyframes opendt-pending { 50% { opacity: 0.55; } }\";\n// CSS for what lies outside the panel, added once to the page (the panel renders at every refresh), in the colours\n// of Grafana's theme: var(--panel), var(--canvas), var(--line), and var(--ink)\nconst css = (id, text) => {\n  const { background, border, text: ink } = context.grafana.theme.colors;\n  const theme = ':root { --panel: ' + background.primary + '; --canvas: ' + background.canvas + '; --line: ' + border.medium + '; --ink: ' + ink.primary + ' }\\n';\n  document.getElementById(id) || document.head.insertAdjacentHTML('beforeend', '<style id=\"' + id + '\">' + theme + text + '</style>');\n};\n// a failure, as Grafana's own warning: in kiosk mode, Grafana drops its error toasts on a dashboard\n// (AppNotificationList), so a failed change would say nothing\nconst warn = (text) => System.import('@grafana/runtime')\n  .then((runtime) => runtime.getAppEvents().publish({ type: 'alert-warning', payload: ['OpenDT', text] }))\n  .catch(() => context.grafana.notifyError(['OpenDT', text]));\n// a click opens the box larger, over the screen, with what its levers take; Apply, once confirmed, sends the\n// changes to the twin. Over the screen, the open box outlives the screen's refreshes\nconst box = context.element.querySelector('.lever');\nconst rows = [...box.querySelectorAll('[data-name]')];\nconst levers = [...box.querySelectorAll('[data-key]')];\n// a choice by its label, a number with its thousands separators\nconst label = ({ dataset: { choices, labels } }, value) =>\n  choices ? labels.split('|')[choices.split(',').indexOf(value)] ?? value : Number(value).toLocaleString('en');\n// a change sent, shown (old → new, pulsing in white on blue) until the twin follows it: the hosts and the CO2 zone\n// from its next window, which takes longer with more hosts; kept over page reloads, for 10 minutes at most (a\n// restarted twin may never follow it), and shared by the boxes of every screen\nconst PENDING = 'opendt-pending';\nconst load = () => JSON.parse(sessionStorage.getItem(PENDING) || '{}');\nconst save = (sent) => sessionStorage.setItem(PENDING, JSON.stringify(sent));\nconst same = ({ dataset: { choices } }, a, b) => (choices ? a === b : Number(a) === Number(b));\nconst pending = load();\nlevers.forEach((lever) => {\n  const { key, value } = lever.dataset;\n  const done = pending[key] && (same(lever, pending[key].value, value) || Date.now() - pending[key].at > 600000);\n  if (done) delete pending[key];\n  const sent = key in pending;\n  lever.textContent = label(lever, value) + (sent ? ' → ' + label(lever, pending[key].value) : '');\n  lever.classList.toggle('pending', sent);\n  lever.title = sent ? 'Sent; the twin follows from its next window' : '';\n});\nsave(pending);\ncss('opendt-lever', style);\n// a lever's choices as buttons, or its number\nconst edit = ({ dataset: { key, choices, labels, min = '', max = '', step = 'any' } }, draft) => choices\n  ? choices.split(',').map((c, i) => '<button class=\"choice' + (c === draft[key] ? ' on' : '') + '\" data-key=\"' + key + '\" value=\"' + c + '\">' + labels.split('|')[i] + '</button>').join('')\n  : '<input type=\"number\" data-key=\"' + key + '\" min=\"' + min + '\" max=\"' + max + '\" step=\"' + step + '\" value=\"' + draft[key] + '\">';\nconst open = () => {\n  document.querySelector('.opendt-lever')?.remove();\n  const draft = Object.fromEntries(levers.map(({ dataset: { key, value } }) => [key, value]));\n  const { left, top, width } = (box.closest('section') ?? box).getBoundingClientRect();\n  const big = document.createElement('div');\n  big.className = 'opendt-lever';\n  big.style.cssText = 'left: ' + (left + scrollX) + 'px; top: ' + (top + scrollY) + 'px; width: ' + width + 'px';\n  big.innerHTML =\n    rows.map((row) => '<small>' + row.dataset.name + '</small><div>' + [...row.querySelectorAll('[data-key]')].map((l) => edit(l, draft)).join('to') + '</div>').join('') +\n    '<div><button class=\"apply\">Apply</button><button class=\"cancel\">Cancel</button></div>';\n  big.oninput = ({ target }) => (draft[target.dataset.key] = target.value);\n  big.onclick = async ({ target }) => {\n    const { key } = target.dataset;\n    if (target.classList.contains('choice')) {\n      draft[key] = target.value;\n      big.querySelectorAll('.choice[data-key=\"' + key + '\"]').forEach((c) => c.classList.toggle('on', c === target));\n    }\n    if (target.className === 'cancel') big.remove();\n    if (target.className !== 'apply') return;\n    const changed = levers.filter(({ dataset }) => draft[dataset.key] !== dataset.value);\n    if (!changed.length) return big.remove();\n    // e.g., Hosts: 277 to 300; Range of r: 3-9 to 3-10\n    const text = rows.filter((row) => changed.some((l) => row.contains(l))).map((row) => {\n      const mine = [...row.querySelectorAll('[data-key]')];\n      const values = (value) => mine.map((l) => label(l, value(l))).join('-');\n      return row.dataset.name + ': ' + values((l) => l.dataset.value) + ' to ' + values((l) => draft[l.dataset.key]);\n    });\n    if (!confirm(text.join('; ') + '? The twin follows from its next window.')) return;\n    const change = Object.fromEntries(changed.map(({ dataset: { key, choices } }) => [key, choices ? draft[key] : Number(draft[key])]));\n    try {\n      const response = await fetch(control, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(change) });\n      if (!response.ok) {\n        const { detail } = await response.json();\n        return warn(typeof detail === 'string' ? detail : detail.map((d) => d.msg).join('; '));\n      }\n    } catch {\n      return warn('The twin did not answer; try again');\n    }\n    const sent = load();  // other boxes may have changed it since this one rendered\n    changed.forEach(({ dataset: { key } }) => (sent[key] = { value: draft[key], at: Date.now() }));\n    save(sent);\n    big.remove();\n    context.grafana.notifySuccess(['OpenDT', 'Applied']);\n    context.grafana.refresh();\n  };\n  document.body.append(big);\n};\n// before the twin's first window, a box has no levers yet\nif (levers.length) {\n  box.onclick = ({ target }) => {\n    if (!target.href) open();\n  };\n}\n"
                             },
                             "fieldConfig": {
                                 "defaults": {},
@@ -461,6 +461,11 @@
                                                         "selector": "calibration",
                                                         "text": "calibration",
                                                         "type": "string"
+                                                    },
+                                                    {
+                                                        "selector": "cpu_calibration",
+                                                        "text": "cpu_calibration",
+                                                        "type": "string"
                                                     }
                                                 ]
                                             }
@@ -479,10 +484,10 @@
                         "spec": {
                             "options": {
                                 "renderMode": "everyRow",
-                                "content": "<div class=\"lever\"><small>Twin <a>✎</a></small><p data-name=\"Speed\"><small>Speed</small><b><i data-key=\"speed_factor\" data-value=\"{{speed_factor}}\" data-choices=\"1,60,300,3600,-1\" data-labels=\"Real time|60x|300x|3,600x|Maximum\">{{speed_factor}}</i></b></p><p data-name=\"Calibration\"><small>Calibration</small><b><i data-key=\"calibration\" data-value=\"{{calibration}}\" data-choices=\"true,false\" data-labels=\"On|Off\">{{calibration}}</i></b></p></div>",
+                                "content": "<div class=\"lever\" data-cpu=\"{{cpu_calibration}}\"><small>Twin <a>✎</a></small><p data-name=\"Speed\"><small>Speed</small><b><i data-key=\"speed_factor\" data-value=\"{{speed_factor}}\" data-choices=\"1,60,300,3600,-1\" data-labels=\"Real time|60x|300x|3,600x|Maximum\">{{speed_factor}}</i></b></p><p data-name=\"Calibration\" class=\"power\"><small>Calibration</small><b><i data-key=\"calibration\" data-value=\"{{calibration}}\" data-choices=\"true,false\" data-labels=\"On|Off\">{{calibration}}</i></b></p></div>",
                                 "defaultContent": "<div class=\"lever\"><small>Twin</small></div>",
-                                "styles": ".lever { height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 2px;\n  padding: 0 8px; cursor: pointer; }\n.lever small { font-size: 12px; color: #8e8e8e; white-space: nowrap; }\n.lever > small:first-child { margin-bottom: 2px; font-size: 14px; font-weight: 500; color: inherit; }\n.lever p { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 0;\n  line-height: 1.3; }\n.lever b { font-size: 15px; font-weight: 500; white-space: nowrap; }\n.lever > small:last-child { margin: 4px 0 0; font-size: 11px; }\n.lever i { font-style: normal; }\n.lever a { font-size: 11px; color: #8e8e8e; white-space: nowrap; }\n.lever:hover a { color: #6e9fff; }",
-                                "afterRender": "const control = \"http://localhost:3001/api/control\";\nconst style = \".opendt-lever { position: absolute; z-index: 1000; display: flex; flex-direction: column; gap: 6px;\\n  padding: 12px; background: var(--panel); border: 1px solid #3d71d9; border-radius: 2px; color: var(--ink);\\n  font-size: 14px; }\\n.opendt-lever small { font-size: 12px; color: #8e8e8e; margin-top: 4px; }\\n.opendt-lever div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }\\n.opendt-lever button, .opendt-lever input { flex: 1; padding: 6px; background: var(--canvas); color: var(--ink);\\n  border: 1px solid var(--line); border-radius: 2px; font-size: 14px; text-align: center; cursor: pointer; }\\n.opendt-lever input { width: 4em; }\\n.opendt-lever .on, .opendt-lever .apply { background: #3d71d9; border-color: #3d71d9; color: white; }\\n/* the workers, a row each, with the change each takes (scale.js) */\\n.opendt-lever .workers { display: flex; flex-direction: column; gap: 4px; }\\n.opendt-lever .worker span { flex: 1; }\\n.opendt-lever .worker small { margin: 0; }\\n.opendt-lever .worker button { flex: 0 0 7em; padding: 2px 6px; }\\n.opendt-lever button:disabled { opacity: 0.5; cursor: wait; }\\n/* a change sent, until the twin follows it (box.js) */\\n.lever i.pending { padding: 0 4px; border-radius: 2px; background: #3d71d9; color: white;\\n  animation: opendt-pending 1.6s ease-in-out infinite; }\\n@keyframes opendt-pending { 50% { opacity: 0.55; } }\";\n// CSS for what lies outside the panel, added once to the page (the panel renders at every refresh), in the colours\n// of Grafana's theme: var(--panel), var(--canvas), var(--line), and var(--ink)\nconst css = (id, text) => {\n  const { background, border, text: ink } = context.grafana.theme.colors;\n  const theme = ':root { --panel: ' + background.primary + '; --canvas: ' + background.canvas + '; --line: ' + border.medium + '; --ink: ' + ink.primary + ' }\\n';\n  document.getElementById(id) || document.head.insertAdjacentHTML('beforeend', '<style id=\"' + id + '\">' + theme + text + '</style>');\n};\n// a failure, as Grafana's own warning: in kiosk mode, Grafana drops its error toasts on a dashboard\n// (AppNotificationList), so a failed change would say nothing\nconst warn = (text) => System.import('@grafana/runtime')\n  .then((runtime) => runtime.getAppEvents().publish({ type: 'alert-warning', payload: ['OpenDT', text] }))\n  .catch(() => context.grafana.notifyError(['OpenDT', text]));\n// a click opens the box larger, over the screen, with what its levers take; Apply, once confirmed, sends the\n// changes to the twin. Over the screen, the open box outlives the screen's refreshes\nconst box = context.element.querySelector('.lever');\nconst rows = [...box.querySelectorAll('[data-name]')];\nconst levers = [...box.querySelectorAll('[data-key]')];\n// a choice by its label, a number with its thousands separators\nconst label = ({ dataset: { choices, labels } }, value) =>\n  choices ? labels.split('|')[choices.split(',').indexOf(value)] ?? value : Number(value).toLocaleString('en');\n// a change sent, shown (old → new, pulsing in white on blue) until the twin follows it: the hosts and the CO2 zone\n// from its next window, which takes longer with more hosts; kept over page reloads, for 10 minutes at most (a\n// restarted twin may never follow it), and shared by the boxes of every screen\nconst PENDING = 'opendt-pending';\nconst load = () => JSON.parse(sessionStorage.getItem(PENDING) || '{}');\nconst save = (sent) => sessionStorage.setItem(PENDING, JSON.stringify(sent));\nconst same = ({ dataset: { choices } }, a, b) => (choices ? a === b : Number(a) === Number(b));\nconst pending = load();\nlevers.forEach((lever) => {\n  const { key, value } = lever.dataset;\n  const done = pending[key] && (same(lever, pending[key].value, value) || Date.now() - pending[key].at > 600000);\n  if (done) delete pending[key];\n  const sent = key in pending;\n  lever.textContent = label(lever, value) + (sent ? ' → ' + label(lever, pending[key].value) : '');\n  lever.classList.toggle('pending', sent);\n  lever.title = sent ? 'Sent; the twin follows from its next window' : '';\n});\nsave(pending);\ncss('opendt-lever', style);\n// a lever's choices as buttons, or its number\nconst edit = ({ dataset: { key, choices, labels, min = '', max = '', step = 'any' } }, draft) => choices\n  ? choices.split(',').map((c, i) => '<button class=\"choice' + (c === draft[key] ? ' on' : '') + '\" data-key=\"' + key + '\" value=\"' + c + '\">' + labels.split('|')[i] + '</button>').join('')\n  : '<input type=\"number\" data-key=\"' + key + '\" min=\"' + min + '\" max=\"' + max + '\" step=\"' + step + '\" value=\"' + draft[key] + '\">';\nconst open = () => {\n  document.querySelector('.opendt-lever')?.remove();\n  const draft = Object.fromEntries(levers.map(({ dataset: { key, value } }) => [key, value]));\n  const { left, top, width } = (box.closest('section') ?? box).getBoundingClientRect();\n  const big = document.createElement('div');\n  big.className = 'opendt-lever';\n  big.style.cssText = 'left: ' + (left + scrollX) + 'px; top: ' + (top + scrollY) + 'px; width: ' + width + 'px';\n  big.innerHTML =\n    rows.map((row) => '<small>' + row.dataset.name + '</small><div>' + [...row.querySelectorAll('[data-key]')].map((l) => edit(l, draft)).join('to') + '</div>').join('') +\n    '<div><button class=\"apply\">Apply</button><button class=\"cancel\">Cancel</button></div>';\n  big.oninput = ({ target }) => (draft[target.dataset.key] = target.value);\n  big.onclick = async ({ target }) => {\n    const { key } = target.dataset;\n    if (target.classList.contains('choice')) {\n      draft[key] = target.value;\n      big.querySelectorAll('.choice[data-key=\"' + key + '\"]').forEach((c) => c.classList.toggle('on', c === target));\n    }\n    if (target.className === 'cancel') big.remove();\n    if (target.className !== 'apply') return;\n    const changed = levers.filter(({ dataset }) => draft[dataset.key] !== dataset.value);\n    if (!changed.length) return big.remove();\n    // e.g., Hosts: 277 to 300; Range of r: 3-9 to 3-10\n    const text = rows.filter((row) => changed.some((l) => row.contains(l))).map((row) => {\n      const mine = [...row.querySelectorAll('[data-key]')];\n      const values = (value) => mine.map((l) => label(l, value(l))).join('-');\n      return row.dataset.name + ': ' + values((l) => l.dataset.value) + ' to ' + values((l) => draft[l.dataset.key]);\n    });\n    if (!confirm(text.join('; ') + '? The twin follows from its next window.')) return;\n    const change = Object.fromEntries(changed.map(({ dataset: { key, choices } }) => [key, choices ? draft[key] : Number(draft[key])]));\n    try {\n      const response = await fetch(control, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(change) });\n      if (!response.ok) {\n        const { detail } = await response.json();\n        return warn(typeof detail === 'string' ? detail : detail.map((d) => d.msg).join('; '));\n      }\n    } catch {\n      return warn('The twin did not answer; try again');\n    }\n    const sent = load();  // other boxes may have changed it since this one rendered\n    changed.forEach(({ dataset: { key } }) => (sent[key] = { value: draft[key], at: Date.now() }));\n    save(sent);\n    big.remove();\n    context.grafana.notifySuccess(['OpenDT', 'Applied']);\n    context.grafana.refresh();\n  };\n  document.body.append(big);\n};\n// before the twin's first window, a box has no levers yet\nif (levers.length) {\n  box.onclick = ({ target }) => {\n    if (!target.href) open();\n  };\n}\n"
+                                "styles": ".lever { height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 2px;\n  padding: 0 8px; cursor: pointer; }\n.lever small { font-size: 12px; color: #8e8e8e; white-space: nowrap; }\n.lever > small:first-child { margin-bottom: 2px; font-size: 14px; font-weight: 500; color: inherit; }\n.lever p { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 0;\n  line-height: 1.3; }\n.lever b { font-size: 15px; font-weight: 500; white-space: nowrap; }\n.lever > small:last-child { margin: 4px 0 0; font-size: 11px; }\n.lever i { font-style: normal; }\n.lever a { font-size: 11px; color: #8e8e8e; white-space: nowrap; }\n.lever:hover a { color: #6e9fff; }\n.lever[data-cpu=\"on\"] .power { display: none; }",
+                                "afterRender": "const control = \"http://localhost:3001/api/control\";\nconst style = \"/* a box of the power model's calibration, on a twin that calibrates its CPU profiles instead (group) */\\n[data-viz-panel-key]:has(.lever.power[data-cpu=\\\"on\\\"]) { display: none; }\\n.opendt-lever { position: absolute; z-index: 1000; display: flex; flex-direction: column; gap: 6px;\\n  padding: 12px; background: var(--panel); border: 1px solid #3d71d9; border-radius: 2px; color: var(--ink);\\n  font-size: 14px; }\\n.opendt-lever small { font-size: 12px; color: #8e8e8e; margin-top: 4px; }\\n.opendt-lever div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }\\n.opendt-lever button, .opendt-lever input { flex: 1; padding: 6px; background: var(--canvas); color: var(--ink);\\n  border: 1px solid var(--line); border-radius: 2px; font-size: 14px; text-align: center; cursor: pointer; }\\n.opendt-lever input { width: 4em; }\\n.opendt-lever .on, .opendt-lever .apply { background: #3d71d9; border-color: #3d71d9; color: white; }\\n/* the workers, a row each, with the change each takes (scale.js) */\\n.opendt-lever .workers { display: flex; flex-direction: column; gap: 4px; }\\n.opendt-lever .worker span { flex: 1; }\\n.opendt-lever .worker small { margin: 0; }\\n.opendt-lever .worker button { flex: 0 0 7em; padding: 2px 6px; }\\n.opendt-lever button:disabled { opacity: 0.5; cursor: wait; }\\n/* a change sent, until the twin follows it (box.js) */\\n.lever i.pending { padding: 0 4px; border-radius: 2px; background: #3d71d9; color: white;\\n  animation: opendt-pending 1.6s ease-in-out infinite; }\\n@keyframes opendt-pending { 50% { opacity: 0.55; } }\";\n// CSS for what lies outside the panel, added once to the page (the panel renders at every refresh), in the colours\n// of Grafana's theme: var(--panel), var(--canvas), var(--line), and var(--ink)\nconst css = (id, text) => {\n  const { background, border, text: ink } = context.grafana.theme.colors;\n  const theme = ':root { --panel: ' + background.primary + '; --canvas: ' + background.canvas + '; --line: ' + border.medium + '; --ink: ' + ink.primary + ' }\\n';\n  document.getElementById(id) || document.head.insertAdjacentHTML('beforeend', '<style id=\"' + id + '\">' + theme + text + '</style>');\n};\n// a failure, as Grafana's own warning: in kiosk mode, Grafana drops its error toasts on a dashboard\n// (AppNotificationList), so a failed change would say nothing\nconst warn = (text) => System.import('@grafana/runtime')\n  .then((runtime) => runtime.getAppEvents().publish({ type: 'alert-warning', payload: ['OpenDT', text] }))\n  .catch(() => context.grafana.notifyError(['OpenDT', text]));\n// a click opens the box larger, over the screen, with what its levers take; Apply, once confirmed, sends the\n// changes to the twin. Over the screen, the open box outlives the screen's refreshes\nconst box = context.element.querySelector('.lever');\nconst rows = [...box.querySelectorAll('[data-name]')];\nconst levers = [...box.querySelectorAll('[data-key]')];\n// a choice by its label, a number with its thousands separators\nconst label = ({ dataset: { choices, labels } }, value) =>\n  choices ? labels.split('|')[choices.split(',').indexOf(value)] ?? value : Number(value).toLocaleString('en');\n// a change sent, shown (old → new, pulsing in white on blue) until the twin follows it: the hosts and the CO2 zone\n// from its next window, which takes longer with more hosts; kept over page reloads, for 10 minutes at most (a\n// restarted twin may never follow it), and shared by the boxes of every screen\nconst PENDING = 'opendt-pending';\nconst load = () => JSON.parse(sessionStorage.getItem(PENDING) || '{}');\nconst save = (sent) => sessionStorage.setItem(PENDING, JSON.stringify(sent));\nconst same = ({ dataset: { choices } }, a, b) => (choices ? a === b : Number(a) === Number(b));\nconst pending = load();\nlevers.forEach((lever) => {\n  const { key, value } = lever.dataset;\n  const done = pending[key] && (same(lever, pending[key].value, value) || Date.now() - pending[key].at > 600000);\n  if (done) delete pending[key];\n  const sent = key in pending;\n  lever.textContent = label(lever, value) + (sent ? ' → ' + label(lever, pending[key].value) : '');\n  lever.classList.toggle('pending', sent);\n  lever.title = sent ? 'Sent; the twin follows from its next window' : '';\n});\nsave(pending);\ncss('opendt-lever', style);\n// a lever's choices as buttons, or its number\nconst edit = ({ dataset: { key, choices, labels, min = '', max = '', step = 'any' } }, draft) => choices\n  ? choices.split(',').map((c, i) => '<button class=\"choice' + (c === draft[key] ? ' on' : '') + '\" data-key=\"' + key + '\" value=\"' + c + '\">' + labels.split('|')[i] + '</button>').join('')\n  : '<input type=\"number\" data-key=\"' + key + '\" min=\"' + min + '\" max=\"' + max + '\" step=\"' + step + '\" value=\"' + draft[key] + '\">';\nconst open = () => {\n  document.querySelector('.opendt-lever')?.remove();\n  const draft = Object.fromEntries(levers.map(({ dataset: { key, value } }) => [key, value]));\n  const { left, top, width } = (box.closest('section') ?? box).getBoundingClientRect();\n  const big = document.createElement('div');\n  big.className = 'opendt-lever';\n  big.style.cssText = 'left: ' + (left + scrollX) + 'px; top: ' + (top + scrollY) + 'px; width: ' + width + 'px';\n  big.innerHTML =\n    rows.map((row) => '<small>' + row.dataset.name + '</small><div>' + [...row.querySelectorAll('[data-key]')].map((l) => edit(l, draft)).join('to') + '</div>').join('') +\n    '<div><button class=\"apply\">Apply</button><button class=\"cancel\">Cancel</button></div>';\n  big.oninput = ({ target }) => (draft[target.dataset.key] = target.value);\n  big.onclick = async ({ target }) => {\n    const { key } = target.dataset;\n    if (target.classList.contains('choice')) {\n      draft[key] = target.value;\n      big.querySelectorAll('.choice[data-key=\"' + key + '\"]').forEach((c) => c.classList.toggle('on', c === target));\n    }\n    if (target.className === 'cancel') big.remove();\n    if (target.className !== 'apply') return;\n    const changed = levers.filter(({ dataset }) => draft[dataset.key] !== dataset.value);\n    if (!changed.length) return big.remove();\n    // e.g., Hosts: 277 to 300; Range of r: 3-9 to 3-10\n    const text = rows.filter((row) => changed.some((l) => row.contains(l))).map((row) => {\n      const mine = [...row.querySelectorAll('[data-key]')];\n      const values = (value) => mine.map((l) => label(l, value(l))).join('-');\n      return row.dataset.name + ': ' + values((l) => l.dataset.value) + ' to ' + values((l) => draft[l.dataset.key]);\n    });\n    if (!confirm(text.join('; ') + '? The twin follows from its next window.')) return;\n    const change = Object.fromEntries(changed.map(({ dataset: { key, choices } }) => [key, choices ? draft[key] : Number(draft[key])]));\n    try {\n      const response = await fetch(control, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(change) });\n      if (!response.ok) {\n        const { detail } = await response.json();\n        return warn(typeof detail === 'string' ? detail : detail.map((d) => d.msg).join('; '));\n      }\n    } catch {\n      return warn('The twin did not answer; try again');\n    }\n    const sent = load();  // other boxes may have changed it since this one rendered\n    changed.forEach(({ dataset: { key } }) => (sent[key] = { value: draft[key], at: Date.now() }));\n    save(sent);\n    big.remove();\n    context.grafana.notifySuccess(['OpenDT', 'Applied']);\n    context.grafana.refresh();\n  };\n  document.body.append(big);\n};\n// before the twin's first window, a box has no levers yet\nif (levers.length) {\n  box.onclick = ({ target }) => {\n    if (!target.href) open();\n  };\n}\n"
                             },
                             "fieldConfig": {
                                 "defaults": {},
@@ -551,6 +556,11 @@
                                                         "selector": "mape_window",
                                                         "text": "mape_window",
                                                         "type": "string"
+                                                    },
+                                                    {
+                                                        "selector": "cpu_calibration",
+                                                        "text": "cpu_calibration",
+                                                        "type": "string"
                                                     }
                                                 ]
                                             }
@@ -569,10 +579,10 @@
                         "spec": {
                             "options": {
                                 "renderMode": "everyRow",
-                                "content": "<div class=\"lever\"><small>Self-calibrator <a>✎</a></small><p><small>Parallel runs</small><b>{{parallel_simulations}}</b></p><p data-name=\"Range of r\"><small>Range of r</small><b><i data-key=\"calibration_min\" data-value=\"{{calibration_min}}\" data-min=\"0.5\" data-max=\"20\" data-step=\"0.5\">{{calibration_min}}</i>-<i data-key=\"calibration_max\" data-value=\"{{calibration_max}}\" data-min=\"0.5\" data-max=\"20\" data-step=\"0.5\">{{calibration_max}}</i></b></p><p data-name=\"Values of r\"><small>Values of r</small><b><i data-key=\"calibration_points\" data-value=\"{{calibration_points}}\" data-min=\"2\" data-max=\"20\" data-step=\"1\">{{calibration_points}}</i></b></p><p data-name=\"MAPE window\"><small>MAPE window</small><b><i data-key=\"mape_window\" data-value=\"{{mape_window}}\" data-choices=\"60,360,1440\" data-labels=\"1 h|6 h|24 h\">{{mape_window}}</i></b></p><small><var>P</var>(<var>u</var>) = <var>P</var><sub>idle</sub> + (<var>P</var><sub>max</sub> − <var>P</var><sub>idle</sub>)(2<var>u</var> − <var>u</var><sup><var>r</var></sup>)</small></div>",
+                                "content": "<div class=\"lever power\" data-cpu=\"{{cpu_calibration}}\"><small>Self-calibrator <a>✎</a></small><p><small>Parallel runs</small><b>{{parallel_simulations}}</b></p><p data-name=\"Range of r\"><small>Range of r</small><b><i data-key=\"calibration_min\" data-value=\"{{calibration_min}}\" data-min=\"0.5\" data-max=\"20\" data-step=\"0.5\">{{calibration_min}}</i>-<i data-key=\"calibration_max\" data-value=\"{{calibration_max}}\" data-min=\"0.5\" data-max=\"20\" data-step=\"0.5\">{{calibration_max}}</i></b></p><p data-name=\"Values of r\"><small>Values of r</small><b><i data-key=\"calibration_points\" data-value=\"{{calibration_points}}\" data-min=\"2\" data-max=\"20\" data-step=\"1\">{{calibration_points}}</i></b></p><p data-name=\"MAPE window\"><small>MAPE window</small><b><i data-key=\"mape_window\" data-value=\"{{mape_window}}\" data-choices=\"60,360,1440\" data-labels=\"1 h|6 h|24 h\">{{mape_window}}</i></b></p><small><var>P</var>(<var>u</var>) = <var>P</var><sub>idle</sub> + (<var>P</var><sub>max</sub> − <var>P</var><sub>idle</sub>)(2<var>u</var> − <var>u</var><sup><var>r</var></sup>)</small></div>",
                                 "defaultContent": "<div class=\"lever\"><small>Self-calibrator</small></div>",
-                                "styles": ".lever { height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 2px;\n  padding: 0 8px; cursor: pointer; }\n.lever small { font-size: 12px; color: #8e8e8e; white-space: nowrap; }\n.lever > small:first-child { margin-bottom: 2px; font-size: 14px; font-weight: 500; color: inherit; }\n.lever p { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 0;\n  line-height: 1.3; }\n.lever b { font-size: 15px; font-weight: 500; white-space: nowrap; }\n.lever > small:last-child { margin: 4px 0 0; font-size: 11px; }\n.lever i { font-style: normal; }\n.lever a { font-size: 11px; color: #8e8e8e; white-space: nowrap; }\n.lever:hover a { color: #6e9fff; }",
-                                "afterRender": "const control = \"http://localhost:3001/api/control\";\nconst style = \".opendt-lever { position: absolute; z-index: 1000; display: flex; flex-direction: column; gap: 6px;\\n  padding: 12px; background: var(--panel); border: 1px solid #3d71d9; border-radius: 2px; color: var(--ink);\\n  font-size: 14px; }\\n.opendt-lever small { font-size: 12px; color: #8e8e8e; margin-top: 4px; }\\n.opendt-lever div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }\\n.opendt-lever button, .opendt-lever input { flex: 1; padding: 6px; background: var(--canvas); color: var(--ink);\\n  border: 1px solid var(--line); border-radius: 2px; font-size: 14px; text-align: center; cursor: pointer; }\\n.opendt-lever input { width: 4em; }\\n.opendt-lever .on, .opendt-lever .apply { background: #3d71d9; border-color: #3d71d9; color: white; }\\n/* the workers, a row each, with the change each takes (scale.js) */\\n.opendt-lever .workers { display: flex; flex-direction: column; gap: 4px; }\\n.opendt-lever .worker span { flex: 1; }\\n.opendt-lever .worker small { margin: 0; }\\n.opendt-lever .worker button { flex: 0 0 7em; padding: 2px 6px; }\\n.opendt-lever button:disabled { opacity: 0.5; cursor: wait; }\\n/* a change sent, until the twin follows it (box.js) */\\n.lever i.pending { padding: 0 4px; border-radius: 2px; background: #3d71d9; color: white;\\n  animation: opendt-pending 1.6s ease-in-out infinite; }\\n@keyframes opendt-pending { 50% { opacity: 0.55; } }\";\n// CSS for what lies outside the panel, added once to the page (the panel renders at every refresh), in the colours\n// of Grafana's theme: var(--panel), var(--canvas), var(--line), and var(--ink)\nconst css = (id, text) => {\n  const { background, border, text: ink } = context.grafana.theme.colors;\n  const theme = ':root { --panel: ' + background.primary + '; --canvas: ' + background.canvas + '; --line: ' + border.medium + '; --ink: ' + ink.primary + ' }\\n';\n  document.getElementById(id) || document.head.insertAdjacentHTML('beforeend', '<style id=\"' + id + '\">' + theme + text + '</style>');\n};\n// a failure, as Grafana's own warning: in kiosk mode, Grafana drops its error toasts on a dashboard\n// (AppNotificationList), so a failed change would say nothing\nconst warn = (text) => System.import('@grafana/runtime')\n  .then((runtime) => runtime.getAppEvents().publish({ type: 'alert-warning', payload: ['OpenDT', text] }))\n  .catch(() => context.grafana.notifyError(['OpenDT', text]));\n// a click opens the box larger, over the screen, with what its levers take; Apply, once confirmed, sends the\n// changes to the twin. Over the screen, the open box outlives the screen's refreshes\nconst box = context.element.querySelector('.lever');\nconst rows = [...box.querySelectorAll('[data-name]')];\nconst levers = [...box.querySelectorAll('[data-key]')];\n// a choice by its label, a number with its thousands separators\nconst label = ({ dataset: { choices, labels } }, value) =>\n  choices ? labels.split('|')[choices.split(',').indexOf(value)] ?? value : Number(value).toLocaleString('en');\n// a change sent, shown (old → new, pulsing in white on blue) until the twin follows it: the hosts and the CO2 zone\n// from its next window, which takes longer with more hosts; kept over page reloads, for 10 minutes at most (a\n// restarted twin may never follow it), and shared by the boxes of every screen\nconst PENDING = 'opendt-pending';\nconst load = () => JSON.parse(sessionStorage.getItem(PENDING) || '{}');\nconst save = (sent) => sessionStorage.setItem(PENDING, JSON.stringify(sent));\nconst same = ({ dataset: { choices } }, a, b) => (choices ? a === b : Number(a) === Number(b));\nconst pending = load();\nlevers.forEach((lever) => {\n  const { key, value } = lever.dataset;\n  const done = pending[key] && (same(lever, pending[key].value, value) || Date.now() - pending[key].at > 600000);\n  if (done) delete pending[key];\n  const sent = key in pending;\n  lever.textContent = label(lever, value) + (sent ? ' → ' + label(lever, pending[key].value) : '');\n  lever.classList.toggle('pending', sent);\n  lever.title = sent ? 'Sent; the twin follows from its next window' : '';\n});\nsave(pending);\ncss('opendt-lever', style);\n// a lever's choices as buttons, or its number\nconst edit = ({ dataset: { key, choices, labels, min = '', max = '', step = 'any' } }, draft) => choices\n  ? choices.split(',').map((c, i) => '<button class=\"choice' + (c === draft[key] ? ' on' : '') + '\" data-key=\"' + key + '\" value=\"' + c + '\">' + labels.split('|')[i] + '</button>').join('')\n  : '<input type=\"number\" data-key=\"' + key + '\" min=\"' + min + '\" max=\"' + max + '\" step=\"' + step + '\" value=\"' + draft[key] + '\">';\nconst open = () => {\n  document.querySelector('.opendt-lever')?.remove();\n  const draft = Object.fromEntries(levers.map(({ dataset: { key, value } }) => [key, value]));\n  const { left, top, width } = (box.closest('section') ?? box).getBoundingClientRect();\n  const big = document.createElement('div');\n  big.className = 'opendt-lever';\n  big.style.cssText = 'left: ' + (left + scrollX) + 'px; top: ' + (top + scrollY) + 'px; width: ' + width + 'px';\n  big.innerHTML =\n    rows.map((row) => '<small>' + row.dataset.name + '</small><div>' + [...row.querySelectorAll('[data-key]')].map((l) => edit(l, draft)).join('to') + '</div>').join('') +\n    '<div><button class=\"apply\">Apply</button><button class=\"cancel\">Cancel</button></div>';\n  big.oninput = ({ target }) => (draft[target.dataset.key] = target.value);\n  big.onclick = async ({ target }) => {\n    const { key } = target.dataset;\n    if (target.classList.contains('choice')) {\n      draft[key] = target.value;\n      big.querySelectorAll('.choice[data-key=\"' + key + '\"]').forEach((c) => c.classList.toggle('on', c === target));\n    }\n    if (target.className === 'cancel') big.remove();\n    if (target.className !== 'apply') return;\n    const changed = levers.filter(({ dataset }) => draft[dataset.key] !== dataset.value);\n    if (!changed.length) return big.remove();\n    // e.g., Hosts: 277 to 300; Range of r: 3-9 to 3-10\n    const text = rows.filter((row) => changed.some((l) => row.contains(l))).map((row) => {\n      const mine = [...row.querySelectorAll('[data-key]')];\n      const values = (value) => mine.map((l) => label(l, value(l))).join('-');\n      return row.dataset.name + ': ' + values((l) => l.dataset.value) + ' to ' + values((l) => draft[l.dataset.key]);\n    });\n    if (!confirm(text.join('; ') + '? The twin follows from its next window.')) return;\n    const change = Object.fromEntries(changed.map(({ dataset: { key, choices } }) => [key, choices ? draft[key] : Number(draft[key])]));\n    try {\n      const response = await fetch(control, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(change) });\n      if (!response.ok) {\n        const { detail } = await response.json();\n        return warn(typeof detail === 'string' ? detail : detail.map((d) => d.msg).join('; '));\n      }\n    } catch {\n      return warn('The twin did not answer; try again');\n    }\n    const sent = load();  // other boxes may have changed it since this one rendered\n    changed.forEach(({ dataset: { key } }) => (sent[key] = { value: draft[key], at: Date.now() }));\n    save(sent);\n    big.remove();\n    context.grafana.notifySuccess(['OpenDT', 'Applied']);\n    context.grafana.refresh();\n  };\n  document.body.append(big);\n};\n// before the twin's first window, a box has no levers yet\nif (levers.length) {\n  box.onclick = ({ target }) => {\n    if (!target.href) open();\n  };\n}\n"
+                                "styles": ".lever { height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 2px;\n  padding: 0 8px; cursor: pointer; }\n.lever small { font-size: 12px; color: #8e8e8e; white-space: nowrap; }\n.lever > small:first-child { margin-bottom: 2px; font-size: 14px; font-weight: 500; color: inherit; }\n.lever p { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 0;\n  line-height: 1.3; }\n.lever b { font-size: 15px; font-weight: 500; white-space: nowrap; }\n.lever > small:last-child { margin: 4px 0 0; font-size: 11px; }\n.lever i { font-style: normal; }\n.lever a { font-size: 11px; color: #8e8e8e; white-space: nowrap; }\n.lever:hover a { color: #6e9fff; }\n.lever[data-cpu=\"on\"] .power { display: none; }",
+                                "afterRender": "const control = \"http://localhost:3001/api/control\";\nconst style = \"/* a box of the power model's calibration, on a twin that calibrates its CPU profiles instead (group) */\\n[data-viz-panel-key]:has(.lever.power[data-cpu=\\\"on\\\"]) { display: none; }\\n.opendt-lever { position: absolute; z-index: 1000; display: flex; flex-direction: column; gap: 6px;\\n  padding: 12px; background: var(--panel); border: 1px solid #3d71d9; border-radius: 2px; color: var(--ink);\\n  font-size: 14px; }\\n.opendt-lever small { font-size: 12px; color: #8e8e8e; margin-top: 4px; }\\n.opendt-lever div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }\\n.opendt-lever button, .opendt-lever input { flex: 1; padding: 6px; background: var(--canvas); color: var(--ink);\\n  border: 1px solid var(--line); border-radius: 2px; font-size: 14px; text-align: center; cursor: pointer; }\\n.opendt-lever input { width: 4em; }\\n.opendt-lever .on, .opendt-lever .apply { background: #3d71d9; border-color: #3d71d9; color: white; }\\n/* the workers, a row each, with the change each takes (scale.js) */\\n.opendt-lever .workers { display: flex; flex-direction: column; gap: 4px; }\\n.opendt-lever .worker span { flex: 1; }\\n.opendt-lever .worker small { margin: 0; }\\n.opendt-lever .worker button { flex: 0 0 7em; padding: 2px 6px; }\\n.opendt-lever button:disabled { opacity: 0.5; cursor: wait; }\\n/* a change sent, until the twin follows it (box.js) */\\n.lever i.pending { padding: 0 4px; border-radius: 2px; background: #3d71d9; color: white;\\n  animation: opendt-pending 1.6s ease-in-out infinite; }\\n@keyframes opendt-pending { 50% { opacity: 0.55; } }\";\n// CSS for what lies outside the panel, added once to the page (the panel renders at every refresh), in the colours\n// of Grafana's theme: var(--panel), var(--canvas), var(--line), and var(--ink)\nconst css = (id, text) => {\n  const { background, border, text: ink } = context.grafana.theme.colors;\n  const theme = ':root { --panel: ' + background.primary + '; --canvas: ' + background.canvas + '; --line: ' + border.medium + '; --ink: ' + ink.primary + ' }\\n';\n  document.getElementById(id) || document.head.insertAdjacentHTML('beforeend', '<style id=\"' + id + '\">' + theme + text + '</style>');\n};\n// a failure, as Grafana's own warning: in kiosk mode, Grafana drops its error toasts on a dashboard\n// (AppNotificationList), so a failed change would say nothing\nconst warn = (text) => System.import('@grafana/runtime')\n  .then((runtime) => runtime.getAppEvents().publish({ type: 'alert-warning', payload: ['OpenDT', text] }))\n  .catch(() => context.grafana.notifyError(['OpenDT', text]));\n// a click opens the box larger, over the screen, with what its levers take; Apply, once confirmed, sends the\n// changes to the twin. Over the screen, the open box outlives the screen's refreshes\nconst box = context.element.querySelector('.lever');\nconst rows = [...box.querySelectorAll('[data-name]')];\nconst levers = [...box.querySelectorAll('[data-key]')];\n// a choice by its label, a number with its thousands separators\nconst label = ({ dataset: { choices, labels } }, value) =>\n  choices ? labels.split('|')[choices.split(',').indexOf(value)] ?? value : Number(value).toLocaleString('en');\n// a change sent, shown (old → new, pulsing in white on blue) until the twin follows it: the hosts and the CO2 zone\n// from its next window, which takes longer with more hosts; kept over page reloads, for 10 minutes at most (a\n// restarted twin may never follow it), and shared by the boxes of every screen\nconst PENDING = 'opendt-pending';\nconst load = () => JSON.parse(sessionStorage.getItem(PENDING) || '{}');\nconst save = (sent) => sessionStorage.setItem(PENDING, JSON.stringify(sent));\nconst same = ({ dataset: { choices } }, a, b) => (choices ? a === b : Number(a) === Number(b));\nconst pending = load();\nlevers.forEach((lever) => {\n  const { key, value } = lever.dataset;\n  const done = pending[key] && (same(lever, pending[key].value, value) || Date.now() - pending[key].at > 600000);\n  if (done) delete pending[key];\n  const sent = key in pending;\n  lever.textContent = label(lever, value) + (sent ? ' → ' + label(lever, pending[key].value) : '');\n  lever.classList.toggle('pending', sent);\n  lever.title = sent ? 'Sent; the twin follows from its next window' : '';\n});\nsave(pending);\ncss('opendt-lever', style);\n// a lever's choices as buttons, or its number\nconst edit = ({ dataset: { key, choices, labels, min = '', max = '', step = 'any' } }, draft) => choices\n  ? choices.split(',').map((c, i) => '<button class=\"choice' + (c === draft[key] ? ' on' : '') + '\" data-key=\"' + key + '\" value=\"' + c + '\">' + labels.split('|')[i] + '</button>').join('')\n  : '<input type=\"number\" data-key=\"' + key + '\" min=\"' + min + '\" max=\"' + max + '\" step=\"' + step + '\" value=\"' + draft[key] + '\">';\nconst open = () => {\n  document.querySelector('.opendt-lever')?.remove();\n  const draft = Object.fromEntries(levers.map(({ dataset: { key, value } }) => [key, value]));\n  const { left, top, width } = (box.closest('section') ?? box).getBoundingClientRect();\n  const big = document.createElement('div');\n  big.className = 'opendt-lever';\n  big.style.cssText = 'left: ' + (left + scrollX) + 'px; top: ' + (top + scrollY) + 'px; width: ' + width + 'px';\n  big.innerHTML =\n    rows.map((row) => '<small>' + row.dataset.name + '</small><div>' + [...row.querySelectorAll('[data-key]')].map((l) => edit(l, draft)).join('to') + '</div>').join('') +\n    '<div><button class=\"apply\">Apply</button><button class=\"cancel\">Cancel</button></div>';\n  big.oninput = ({ target }) => (draft[target.dataset.key] = target.value);\n  big.onclick = async ({ target }) => {\n    const { key } = target.dataset;\n    if (target.classList.contains('choice')) {\n      draft[key] = target.value;\n      big.querySelectorAll('.choice[data-key=\"' + key + '\"]').forEach((c) => c.classList.toggle('on', c === target));\n    }\n    if (target.className === 'cancel') big.remove();\n    if (target.className !== 'apply') return;\n    const changed = levers.filter(({ dataset }) => draft[dataset.key] !== dataset.value);\n    if (!changed.length) return big.remove();\n    // e.g., Hosts: 277 to 300; Range of r: 3-9 to 3-10\n    const text = rows.filter((row) => changed.some((l) => row.contains(l))).map((row) => {\n      const mine = [...row.querySelectorAll('[data-key]')];\n      const values = (value) => mine.map((l) => label(l, value(l))).join('-');\n      return row.dataset.name + ': ' + values((l) => l.dataset.value) + ' to ' + values((l) => draft[l.dataset.key]);\n    });\n    if (!confirm(text.join('; ') + '? The twin follows from its next window.')) return;\n    const change = Object.fromEntries(changed.map(({ dataset: { key, choices } }) => [key, choices ? draft[key] : Number(draft[key])]));\n    try {\n      const response = await fetch(control, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(change) });\n      if (!response.ok) {\n        const { detail } = await response.json();\n        return warn(typeof detail === 'string' ? detail : detail.map((d) => d.msg).join('; '));\n      }\n    } catch {\n      return warn('The twin did not answer; try again');\n    }\n    const sent = load();  // other boxes may have changed it since this one rendered\n    changed.forEach(({ dataset: { key } }) => (sent[key] = { value: draft[key], at: Date.now() }));\n    save(sent);\n    big.remove();\n    context.grafana.notifySuccess(['OpenDT', 'Applied']);\n    context.grafana.refresh();\n  };\n  document.body.append(big);\n};\n// before the twin's first window, a box has no levers yet\nif (levers.length) {\n  box.onclick = ({ target }) => {\n    if (!target.href) open();\n  };\n}\n"
                             },
                             "fieldConfig": {
                                 "defaults": {},
@@ -1450,8 +1460,8 @@
                 "kind": "Panel",
                 "spec": {
                     "id": 11,
-                    "title": "Accuracy",
-                    "description": "The lower the MAPE, the more accurate the prediction (red from 10%, the community-accepted error rate). The self-calibrator measures the difference between predictions and actual telemetry, then adjusts r, the calibration parameter of P(u) = P_idle + (P_max - P_idle)(2u - u^r), with u the CPU utilization.",
+                    "title": "${calibration_card}",
+                    "description": "The lower the MAPE, the more accurate the prediction (red from 10%, the community-accepted error rate). The self-calibrator measures the difference between predictions and actual telemetry, then adjusts r, the calibration parameter of P(u) = P_idle + (P_max - P_idle)(2u - u^r), with u the CPU utilization. On the in-vitro datacenter, which has no power draw to compare, the CPU calibration instead: the cores an image-batch job uses while it runs (its profile), the valid measurements of the last 10 minutes it follows (20 at least, else it stays), its last check (every 5 s at most) and its last update, from the old profile to the new and when.",
                     "transparent": false,
                     "links": [],
                     "data": {
@@ -1533,6 +1543,54 @@
                                             }
                                         }
                                     }
+                                },
+                                {
+                                    "kind": "PanelQuery",
+                                    "spec": {
+                                        "refId": "C",
+                                        "hidden": false,
+                                        "query": {
+                                            "kind": "DataQuery",
+                                            "group": "yesoreyeram-infinity-datasource",
+                                            "version": "v0",
+                                            "datasource": {
+                                                "name": "df5tfgbpfeakgc"
+                                            },
+                                            "spec": {
+                                                "type": "json",
+                                                "source": "url",
+                                                "parser": "backend",
+                                                "format": "table",
+                                                "url": "http://api:8000/api/cpu/calibration",
+                                                "url_options": {
+                                                    "method": "GET"
+                                                },
+                                                "root_selector": "data",
+                                                "columns": [
+                                                    {
+                                                        "selector": "profile",
+                                                        "text": "Profile [cores]",
+                                                        "type": "number"
+                                                    },
+                                                    {
+                                                        "selector": "measurements",
+                                                        "text": "Measurements, 10 min",
+                                                        "type": "number"
+                                                    },
+                                                    {
+                                                        "selector": "checked",
+                                                        "text": "Last check",
+                                                        "type": "timestamp"
+                                                    },
+                                                    {
+                                                        "selector": "update",
+                                                        "text": "Last update",
+                                                        "type": "string"
+                                                    }
+                                                ]
+                                            }
+                                        }
+                                    }
                                 }
                             ],
                             "transformations": [
@@ -1554,7 +1612,11 @@
                                                 "MAPE, 5 min": 0,
                                                 "MAPE, 1 h": 1,
                                                 "Energy error so far": 2,
-                                                "r": 3
+                                                "r": 3,
+                                                "Profile [cores]": 4,
+                                                "Measurements, 10 min": 5,
+                                                "Last check": 6,
+                                                "Last update": 7
                                             }
                                         }
                                     }
@@ -1671,6 +1733,42 @@
                                             {
                                                 "id": "unit",
                                                 "value": "percent"
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "matcher": {
+                                            "id": "byName",
+                                            "options": "Profile [cores]"
+                                        },
+                                        "properties": [
+                                            {
+                                                "id": "decimals",
+                                                "value": 4
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "matcher": {
+                                            "id": "byName",
+                                            "options": "Measurements, 10 min"
+                                        },
+                                        "properties": [
+                                            {
+                                                "id": "decimals",
+                                                "value": 0
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "matcher": {
+                                            "id": "byName",
+                                            "options": "Last check"
+                                        },
+                                        "properties": [
+                                            {
+                                                "id": "unit",
+                                                "value": "dateTimeAsIsoNoDateIfToday"
                                             }
                                         ]
                                     }
@@ -2496,7 +2594,7 @@
                                                 "source": "url",
                                                 "parser": "backend",
                                                 "format": "table",
-                                                "url": "http://api:8000/api/datacenter?start=${__from:date:iso}&end=${__to:date:iso}",
+                                                "url": "http://api:8000/api/datacenter?hours=24",
                                                 "url_options": {
                                                     "method": "GET"
                                                 },
@@ -2535,6 +2633,20 @@
                             ],
                             "transformations": [
                                 {
+                                    "kind": "convertFieldType",
+                                    "spec": {
+                                        "id": "convertFieldType",
+                                        "options": {
+                                            "conversions": [
+                                                {
+                                                    "targetField": "timestamp",
+                                                    "destinationType": "number"
+                                                }
+                                            ]
+                                        }
+                                    }
+                                },
+                                {
                                     "kind": "organize",
                                     "spec": {
                                         "id": "organize",
@@ -2554,7 +2666,7 @@
                     },
                     "vizConfig": {
                         "kind": "VizConfig",
-                        "group": "timeseries",
+                        "group": "trend",
                         "version": "",
                         "spec": {
                             "options": {
@@ -2565,7 +2677,8 @@
                                 },
                                 "tooltip": {
                                     "mode": "multi"
-                                }
+                                },
+                                "xField": "timestamp"
                             },
                             "fieldConfig": {
                                 "defaults": {
@@ -2657,7 +2770,19 @@
                                         "properties": [
                                             {
                                                 "id": "custom.axisLabel",
-                                                "value": "Simulated time [UTC]"
+                                                "value": "Observed time [UTC]"
+                                            },
+                                            {
+                                                "id": "unit",
+                                                "value": "time:MM-DD HH:mm"
+                                            },
+                                            {
+                                                "id": "min",
+                                                "value": null
+                                            },
+                                            {
+                                                "id": "decimals",
+                                                "value": null
                                             }
                                         ]
                                     }
@@ -7739,6 +7864,757 @@
                         }
                     }
                 }
+            },
+            "cpu-now": {
+                "kind": "Panel",
+                "spec": {
+                    "id": 47,
+                    "title": "Overview",
+                    "description": "The CPU profile an image-batch job is simulated with now, the valid CPU measurements of the last 10 minutes (it changes only with 20 at least: their total CPU time over their total run time), its last check (every 5 s at most), and its last update (a check that leaves it as it was is none). Then, over the jobs completed in the interval shown and matched by their Kubernetes Job's uid: the jobs with both values, their measured CPU time (in the job's own container, by dc-vitro) and their modeled CPU seconds (the profile the job was simulated with times its measured run time), and how far modeled is from measured. A job without a measurement counts on neither side.",
+                    "transparent": false,
+                    "links": [],
+                    "data": {
+                        "kind": "QueryGroup",
+                        "spec": {
+                            "queries": [
+                                {
+                                    "kind": "PanelQuery",
+                                    "spec": {
+                                        "refId": "A",
+                                        "hidden": false,
+                                        "query": {
+                                            "kind": "DataQuery",
+                                            "group": "yesoreyeram-infinity-datasource",
+                                            "version": "v0",
+                                            "datasource": {
+                                                "name": "df5tfgbpfeakgc"
+                                            },
+                                            "spec": {
+                                                "type": "json",
+                                                "source": "url",
+                                                "parser": "backend",
+                                                "format": "table",
+                                                "url": "http://api:8000/api/cpu/calibration",
+                                                "url_options": {
+                                                    "method": "GET"
+                                                },
+                                                "root_selector": "data",
+                                                "columns": [
+                                                    {
+                                                        "selector": "profile",
+                                                        "text": "Profile [cores]",
+                                                        "type": "number"
+                                                    },
+                                                    {
+                                                        "selector": "measurements",
+                                                        "text": "Measurements, 10 min",
+                                                        "type": "number"
+                                                    },
+                                                    {
+                                                        "selector": "checked",
+                                                        "text": "Last check",
+                                                        "type": "timestamp"
+                                                    },
+                                                    {
+                                                        "selector": "update",
+                                                        "text": "Last update",
+                                                        "type": "string"
+                                                    }
+                                                ]
+                                            }
+                                        }
+                                    }
+                                },
+                                {
+                                    "kind": "PanelQuery",
+                                    "spec": {
+                                        "refId": "B",
+                                        "hidden": false,
+                                        "query": {
+                                            "kind": "DataQuery",
+                                            "group": "yesoreyeram-infinity-datasource",
+                                            "version": "v0",
+                                            "datasource": {
+                                                "name": "df5tfgbpfeakgc"
+                                            },
+                                            "spec": {
+                                                "type": "json",
+                                                "source": "url",
+                                                "parser": "backend",
+                                                "format": "table",
+                                                "url": "http://api:8000/api/cpu/jobs?start=${__from:date:iso}&end=${__to:date:iso}",
+                                                "url_options": {
+                                                    "method": "GET"
+                                                },
+                                                "root_selector": "summary",
+                                                "columns": [
+                                                    {
+                                                        "selector": "matched",
+                                                        "text": "Jobs matched",
+                                                        "type": "number"
+                                                    },
+                                                    {
+                                                        "selector": "measured_cpu_s",
+                                                        "text": "Measured CPU [s]",
+                                                        "type": "number"
+                                                    },
+                                                    {
+                                                        "selector": "modeled_cpu_s",
+                                                        "text": "Modeled CPU seconds",
+                                                        "type": "number"
+                                                    },
+                                                    {
+                                                        "selector": "difference_pct",
+                                                        "text": "Modeled − measured",
+                                                        "type": "number"
+                                                    }
+                                                ]
+                                            }
+                                        }
+                                    }
+                                }
+                            ],
+                            "transformations": [
+                                {
+                                    "kind": "concatenate",
+                                    "spec": {
+                                        "id": "concatenate",
+                                        "options": {
+                                            "frameNameMode": "drop"
+                                        }
+                                    }
+                                },
+                                {
+                                    "kind": "organize",
+                                    "spec": {
+                                        "id": "organize",
+                                        "options": {
+                                            "indexByName": {
+                                                "Profile [cores]": 0,
+                                                "Measurements, 10 min": 1,
+                                                "Last check": 2,
+                                                "Last update": 3,
+                                                "Jobs matched": 4,
+                                                "Measured CPU [s]": 5,
+                                                "Modeled CPU seconds": 6,
+                                                "Modeled − measured": 7
+                                            }
+                                        }
+                                    }
+                                }
+                            ],
+                            "queryOptions": {}
+                        }
+                    },
+                    "vizConfig": {
+                        "kind": "VizConfig",
+                        "group": "stat",
+                        "version": "",
+                        "spec": {
+                            "options": {
+                                "reduceOptions": {
+                                    "fields": "/.*/"
+                                },
+                                "colorMode": "value",
+                                "graphMode": "none",
+                                "textMode": "value_and_name",
+                                "orientation": "auto",
+                                "minVizWidth": 105,
+                                "minVizHeight": 48,
+                                "justifyMode": "center",
+                                "wideLayout": false,
+                                "text": {
+                                    "titleSize": 12,
+                                    "valueSize": 22
+                                }
+                            },
+                            "fieldConfig": {
+                                "defaults": {
+                                    "color": {
+                                        "mode": "fixed",
+                                        "fixedColor": "text"
+                                    },
+                                    "decimals": 1
+                                },
+                                "overrides": [
+                                    {
+                                        "matcher": {
+                                            "id": "byName",
+                                            "options": "Profile [cores]"
+                                        },
+                                        "properties": [
+                                            {
+                                                "id": "decimals",
+                                                "value": 4
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "matcher": {
+                                            "id": "byName",
+                                            "options": "Measurements, 10 min"
+                                        },
+                                        "properties": [
+                                            {
+                                                "id": "decimals",
+                                                "value": 0
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "matcher": {
+                                            "id": "byName",
+                                            "options": "Last check"
+                                        },
+                                        "properties": [
+                                            {
+                                                "id": "unit",
+                                                "value": "dateTimeAsIsoNoDateIfToday"
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "matcher": {
+                                            "id": "byName",
+                                            "options": "Jobs matched"
+                                        },
+                                        "properties": [
+                                            {
+                                                "id": "decimals",
+                                                "value": 0
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "matcher": {
+                                            "id": "byName",
+                                            "options": "Modeled − measured"
+                                        },
+                                        "properties": [
+                                            {
+                                                "id": "unit",
+                                                "value": "percent"
+                                            },
+                                            {
+                                                "id": "decimals",
+                                                "value": 2
+                                            }
+                                        ]
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                }
+            },
+            "cpu-profile": {
+                "kind": "Panel",
+                "spec": {
+                    "id": 48,
+                    "title": "CPU profile of image-batch",
+                    "description": "The CPU profile of an image-batch job over time: a step at each update, from the old value to the new.",
+                    "transparent": false,
+                    "links": [],
+                    "data": {
+                        "kind": "QueryGroup",
+                        "spec": {
+                            "queries": [
+                                {
+                                    "kind": "PanelQuery",
+                                    "spec": {
+                                        "refId": "A",
+                                        "hidden": false,
+                                        "query": {
+                                            "kind": "DataQuery",
+                                            "group": "yesoreyeram-infinity-datasource",
+                                            "version": "v0",
+                                            "datasource": {
+                                                "name": "df5tfgbpfeakgc"
+                                            },
+                                            "spec": {
+                                                "type": "json",
+                                                "source": "url",
+                                                "parser": "backend",
+                                                "format": "table",
+                                                "url": "http://api:8000/api/cpu/profile?start=${__from:date:iso}&end=${__to:date:iso}",
+                                                "url_options": {
+                                                    "method": "GET"
+                                                },
+                                                "root_selector": "data",
+                                                "columns": [
+                                                    {
+                                                        "selector": "timestamp",
+                                                        "text": "timestamp",
+                                                        "type": "timestamp"
+                                                    },
+                                                    {
+                                                        "selector": "profile",
+                                                        "text": "Profile [cores]",
+                                                        "type": "number"
+                                                    }
+                                                ]
+                                            }
+                                        }
+                                    }
+                                }
+                            ],
+                            "transformations": [
+                                {
+                                    "kind": "organize",
+                                    "spec": {
+                                        "id": "organize",
+                                        "options": {
+                                            "indexByName": {
+                                                "Profile [cores]": 0
+                                            }
+                                        }
+                                    }
+                                }
+                            ],
+                            "queryOptions": {}
+                        }
+                    },
+                    "vizConfig": {
+                        "kind": "VizConfig",
+                        "group": "timeseries",
+                        "version": "",
+                        "spec": {
+                            "options": {
+                                "legend": {
+                                    "calcs": [],
+                                    "displayMode": "list",
+                                    "showLegend": false
+                                },
+                                "tooltip": {
+                                    "mode": "multi"
+                                }
+                            },
+                            "fieldConfig": {
+                                "defaults": {
+                                    "custom": {
+                                        "axisLabel": "Profile [cores]",
+                                        "lineWidth": 2,
+                                        "showPoints": "never",
+                                        "lineInterpolation": "stepAfter"
+                                    },
+                                    "decimals": 4
+                                },
+                                "overrides": [
+                                    {
+                                        "matcher": {
+                                            "id": "byName",
+                                            "options": "Profile [cores]"
+                                        },
+                                        "properties": [
+                                            {
+                                                "id": "color",
+                                                "value": {
+                                                    "mode": "fixed",
+                                                    "fixedColor": "#338ec1"
+                                                }
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "matcher": {
+                                            "id": "byName",
+                                            "options": "timestamp"
+                                        },
+                                        "properties": [
+                                            {
+                                                "id": "custom.axisLabel",
+                                                "value": "Simulated time [UTC]"
+                                            }
+                                        ]
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                }
+            },
+            "cpu-jobs": {
+                "kind": "Panel",
+                "spec": {
+                    "id": 49,
+                    "title": "CPU seconds per job, measured vs. modeled",
+                    "description": "Each completed job at its completion: its CPU time as measured in its container (green) and its modeled CPU seconds (blue), the profile it was simulated with times the same run time as measured.",
+                    "transparent": false,
+                    "links": [],
+                    "data": {
+                        "kind": "QueryGroup",
+                        "spec": {
+                            "queries": [
+                                {
+                                    "kind": "PanelQuery",
+                                    "spec": {
+                                        "refId": "A",
+                                        "hidden": false,
+                                        "query": {
+                                            "kind": "DataQuery",
+                                            "group": "yesoreyeram-infinity-datasource",
+                                            "version": "v0",
+                                            "datasource": {
+                                                "name": "df5tfgbpfeakgc"
+                                            },
+                                            "spec": {
+                                                "type": "json",
+                                                "source": "url",
+                                                "parser": "backend",
+                                                "format": "table",
+                                                "url": "http://api:8000/api/cpu/jobs?start=${__from:date:iso}&end=${__to:date:iso}",
+                                                "url_options": {
+                                                    "method": "GET"
+                                                },
+                                                "root_selector": "data",
+                                                "columns": [
+                                                    {
+                                                        "selector": "timestamp",
+                                                        "text": "timestamp",
+                                                        "type": "timestamp"
+                                                    },
+                                                    {
+                                                        "selector": "measured_cpu_s",
+                                                        "text": "Measured [s]",
+                                                        "type": "number"
+                                                    },
+                                                    {
+                                                        "selector": "modeled_cpu_s",
+                                                        "text": "Modeled CPU seconds [s]",
+                                                        "type": "number"
+                                                    }
+                                                ]
+                                            }
+                                        }
+                                    }
+                                }
+                            ],
+                            "transformations": [
+                                {
+                                    "kind": "organize",
+                                    "spec": {
+                                        "id": "organize",
+                                        "options": {
+                                            "indexByName": {
+                                                "Measured [s]": 0,
+                                                "Modeled CPU seconds [s]": 1
+                                            }
+                                        }
+                                    }
+                                }
+                            ],
+                            "queryOptions": {}
+                        }
+                    },
+                    "vizConfig": {
+                        "kind": "VizConfig",
+                        "group": "timeseries",
+                        "version": "",
+                        "spec": {
+                            "options": {
+                                "legend": {
+                                    "calcs": [],
+                                    "displayMode": "list",
+                                    "showLegend": true
+                                },
+                                "tooltip": {
+                                    "mode": "multi"
+                                }
+                            },
+                            "fieldConfig": {
+                                "defaults": {
+                                    "min": 0,
+                                    "custom": {
+                                        "axisLabel": "CPU time [s]",
+                                        "lineWidth": 2,
+                                        "showPoints": "never",
+                                        "drawStyle": "points",
+                                        "pointSize": 6
+                                    },
+                                    "decimals": 1
+                                },
+                                "overrides": [
+                                    {
+                                        "matcher": {
+                                            "id": "byName",
+                                            "options": "Measured [s]"
+                                        },
+                                        "properties": [
+                                            {
+                                                "id": "color",
+                                                "value": {
+                                                    "mode": "fixed",
+                                                    "fixedColor": "#009E73"
+                                                }
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "matcher": {
+                                            "id": "byName",
+                                            "options": "Modeled CPU seconds [s]"
+                                        },
+                                        "properties": [
+                                            {
+                                                "id": "color",
+                                                "value": {
+                                                    "mode": "fixed",
+                                                    "fixedColor": "#338ec1"
+                                                }
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "matcher": {
+                                            "id": "byName",
+                                            "options": "timestamp"
+                                        },
+                                        "properties": [
+                                            {
+                                                "id": "custom.axisLabel",
+                                                "value": "Simulated time [UTC]"
+                                            }
+                                        ]
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                }
+            },
+            "cpu-table": {
+                "kind": "Panel",
+                "spec": {
+                    "id": 50,
+                    "title": "Jobs, measured vs. modeled CPU",
+                    "description": "The completed jobs, latest first: the Kubernetes Job's uid, OpenDC's task and the observer's (numbered apart), the run time measured, the CPU time measured and modeled over it, and their difference. Without a measurement, empty.",
+                    "transparent": false,
+                    "links": [],
+                    "data": {
+                        "kind": "QueryGroup",
+                        "spec": {
+                            "queries": [
+                                {
+                                    "kind": "PanelQuery",
+                                    "spec": {
+                                        "refId": "A",
+                                        "hidden": false,
+                                        "query": {
+                                            "kind": "DataQuery",
+                                            "group": "yesoreyeram-infinity-datasource",
+                                            "version": "v0",
+                                            "datasource": {
+                                                "name": "df5tfgbpfeakgc"
+                                            },
+                                            "spec": {
+                                                "type": "json",
+                                                "source": "url",
+                                                "parser": "backend",
+                                                "format": "table",
+                                                "url": "http://api:8000/api/cpu/jobs?start=${__from:date:iso}&end=${__to:date:iso}",
+                                                "url_options": {
+                                                    "method": "GET"
+                                                },
+                                                "root_selector": "data",
+                                                "columns": [
+                                                    {
+                                                        "selector": "completed",
+                                                        "text": "Completed",
+                                                        "type": "timestamp"
+                                                    },
+                                                    {
+                                                        "selector": "uid",
+                                                        "text": "Job uid",
+                                                        "type": "string"
+                                                    },
+                                                    {
+                                                        "selector": "task_id",
+                                                        "text": "OpenDC task",
+                                                        "type": "number"
+                                                    },
+                                                    {
+                                                        "selector": "observer_task_id",
+                                                        "text": "Observer task",
+                                                        "type": "number"
+                                                    },
+                                                    {
+                                                        "selector": "run_s",
+                                                        "text": "Run [s]",
+                                                        "type": "number"
+                                                    },
+                                                    {
+                                                        "selector": "measured_cpu_s",
+                                                        "text": "Measured CPU [s]",
+                                                        "type": "number"
+                                                    },
+                                                    {
+                                                        "selector": "modeled_cpu_s",
+                                                        "text": "Modeled CPU seconds",
+                                                        "type": "number"
+                                                    },
+                                                    {
+                                                        "selector": "difference_cpu_s",
+                                                        "text": "Modeled − measured [s]",
+                                                        "type": "number"
+                                                    }
+                                                ]
+                                            }
+                                        }
+                                    }
+                                }
+                            ],
+                            "transformations": [
+                                {
+                                    "kind": "organize",
+                                    "spec": {
+                                        "id": "organize",
+                                        "options": {
+                                            "indexByName": {
+                                                "Completed": 0,
+                                                "Job uid": 1,
+                                                "OpenDC task": 2,
+                                                "Observer task": 3,
+                                                "Run [s]": 4,
+                                                "Measured CPU [s]": 5,
+                                                "Modeled CPU seconds": 6,
+                                                "Modeled − measured [s]": 7
+                                            }
+                                        }
+                                    }
+                                },
+                                {
+                                    "kind": "sortBy",
+                                    "spec": {
+                                        "id": "sortBy",
+                                        "options": {
+                                            "sort": [
+                                                {
+                                                    "field": "Completed",
+                                                    "desc": true
+                                                }
+                                            ]
+                                        }
+                                    }
+                                }
+                            ],
+                            "queryOptions": {}
+                        }
+                    },
+                    "vizConfig": {
+                        "kind": "VizConfig",
+                        "group": "table",
+                        "version": "",
+                        "spec": {
+                            "options": {},
+                            "fieldConfig": {
+                                "defaults": {
+                                    "unit": "locale",
+                                    "custom": {
+                                        "minWidth": 70
+                                    }
+                                },
+                                "overrides": [
+                                    {
+                                        "matcher": {
+                                            "id": "byName",
+                                            "options": "OpenDC task"
+                                        },
+                                        "properties": [
+                                            {
+                                                "id": "unit",
+                                                "value": "none"
+                                            },
+                                            {
+                                                "id": "decimals",
+                                                "value": 0
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "matcher": {
+                                            "id": "byName",
+                                            "options": "Observer task"
+                                        },
+                                        "properties": [
+                                            {
+                                                "id": "unit",
+                                                "value": "none"
+                                            },
+                                            {
+                                                "id": "decimals",
+                                                "value": 0
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "matcher": {
+                                            "id": "byName",
+                                            "options": "Run [s]"
+                                        },
+                                        "properties": [
+                                            {
+                                                "id": "unit",
+                                                "value": "none"
+                                            },
+                                            {
+                                                "id": "decimals",
+                                                "value": 2
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "matcher": {
+                                            "id": "byName",
+                                            "options": "Measured CPU [s]"
+                                        },
+                                        "properties": [
+                                            {
+                                                "id": "unit",
+                                                "value": "none"
+                                            },
+                                            {
+                                                "id": "decimals",
+                                                "value": 2
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "matcher": {
+                                            "id": "byName",
+                                            "options": "Modeled CPU seconds"
+                                        },
+                                        "properties": [
+                                            {
+                                                "id": "unit",
+                                                "value": "none"
+                                            },
+                                            {
+                                                "id": "decimals",
+                                                "value": 2
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "matcher": {
+                                            "id": "byName",
+                                            "options": "Modeled − measured [s]"
+                                        },
+                                        "properties": [
+                                            {
+                                                "id": "unit",
+                                                "value": "none"
+                                            },
+                                            {
+                                                "id": "decimals",
+                                                "value": 2
+                                            }
+                                        ]
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                }
             }
         },
         "layout": {
@@ -9287,49 +10163,148 @@
                                         {
                                             "kind": "ConditionalRenderingVariable",
                                             "spec": {
-                                                "variable": "hidden",
+                                                "variable": "cpu",
                                                 "operator": "notEquals",
-                                                "value": "accuracy-now"
+                                                "value": "on"
+                                            }
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    {
+                        "kind": "RowsLayoutRow",
+                        "spec": {
+                            "title": "CPU calibration",
+                            "collapse": false,
+                            "layout": {
+                                "kind": "AutoGridLayout",
+                                "spec": {
+                                    "maxColumnCount": 4,
+                                    "columnWidthMode": "narrow",
+                                    "rowHeightMode": "standard",
+                                    "fillScreen": false,
+                                    "items": [
+                                        {
+                                            "kind": "AutoGridLayoutItem",
+                                            "spec": {
+                                                "element": {
+                                                    "kind": "ElementReference",
+                                                    "name": "cpu-now"
+                                                },
+                                                "conditionalRendering": {
+                                                    "kind": "ConditionalRenderingGroup",
+                                                    "spec": {
+                                                        "visibility": "show",
+                                                        "condition": "or",
+                                                        "items": [
+                                                            {
+                                                                "kind": "ConditionalRenderingVariable",
+                                                                "spec": {
+                                                                    "variable": "hidden",
+                                                                    "operator": "notEquals",
+                                                                    "value": "cpu-now"
+                                                                }
+                                                            }
+                                                        ]
+                                                    }
+                                                }
                                             }
                                         },
                                         {
-                                            "kind": "ConditionalRenderingVariable",
+                                            "kind": "AutoGridLayoutItem",
                                             "spec": {
-                                                "variable": "hidden",
-                                                "operator": "notEquals",
-                                                "value": "power"
+                                                "element": {
+                                                    "kind": "ElementReference",
+                                                    "name": "cpu-profile"
+                                                },
+                                                "conditionalRendering": {
+                                                    "kind": "ConditionalRenderingGroup",
+                                                    "spec": {
+                                                        "visibility": "show",
+                                                        "condition": "or",
+                                                        "items": [
+                                                            {
+                                                                "kind": "ConditionalRenderingVariable",
+                                                                "spec": {
+                                                                    "variable": "hidden",
+                                                                    "operator": "notEquals",
+                                                                    "value": "cpu-profile"
+                                                                }
+                                                            }
+                                                        ]
+                                                    }
+                                                }
                                             }
                                         },
                                         {
-                                            "kind": "ConditionalRenderingVariable",
+                                            "kind": "AutoGridLayoutItem",
                                             "spec": {
-                                                "variable": "hidden",
-                                                "operator": "notEquals",
-                                                "value": "mape"
+                                                "element": {
+                                                    "kind": "ElementReference",
+                                                    "name": "cpu-jobs"
+                                                },
+                                                "conditionalRendering": {
+                                                    "kind": "ConditionalRenderingGroup",
+                                                    "spec": {
+                                                        "visibility": "show",
+                                                        "condition": "or",
+                                                        "items": [
+                                                            {
+                                                                "kind": "ConditionalRenderingVariable",
+                                                                "spec": {
+                                                                    "variable": "hidden",
+                                                                    "operator": "notEquals",
+                                                                    "value": "cpu-jobs"
+                                                                }
+                                                            }
+                                                        ]
+                                                    }
+                                                }
                                             }
                                         },
                                         {
-                                            "kind": "ConditionalRenderingVariable",
+                                            "kind": "AutoGridLayoutItem",
                                             "spec": {
-                                                "variable": "hidden",
-                                                "operator": "notEquals",
-                                                "value": "r"
+                                                "element": {
+                                                    "kind": "ElementReference",
+                                                    "name": "cpu-table"
+                                                },
+                                                "conditionalRendering": {
+                                                    "kind": "ConditionalRenderingGroup",
+                                                    "spec": {
+                                                        "visibility": "show",
+                                                        "condition": "or",
+                                                        "items": [
+                                                            {
+                                                                "kind": "ConditionalRenderingVariable",
+                                                                "spec": {
+                                                                    "variable": "hidden",
+                                                                    "operator": "notEquals",
+                                                                    "value": "cpu-table"
+                                                                }
+                                                            }
+                                                        ]
+                                                    }
+                                                }
                                             }
-                                        },
+                                        }
+                                    ]
+                                }
+                            },
+                            "conditionalRendering": {
+                                "kind": "ConditionalRenderingGroup",
+                                "spec": {
+                                    "visibility": "show",
+                                    "condition": "or",
+                                    "items": [
                                         {
                                             "kind": "ConditionalRenderingVariable",
                                             "spec": {
-                                                "variable": "hidden",
-                                                "operator": "notEquals",
-                                                "value": "error"
-                                            }
-                                        },
-                                        {
-                                            "kind": "ConditionalRenderingVariable",
-                                            "spec": {
-                                                "variable": "hidden",
-                                                "operator": "notEquals",
-                                                "value": "energy-error"
+                                                "variable": "cpu",
+                                                "operator": "equals",
+                                                "value": "on"
                                             }
                                         }
                                     ]
@@ -9503,6 +10478,104 @@
                 }
             },
             {
+                "kind": "QueryVariable",
+                "spec": {
+                    "name": "cpu",
+                    "current": {
+                        "text": "",
+                        "value": ""
+                    },
+                    "query": {
+                        "kind": "DataQuery",
+                        "group": "yesoreyeram-infinity-datasource",
+                        "version": "v0",
+                        "datasource": {
+                            "name": "df5tfgbpfeakgc"
+                        },
+                        "spec": {
+                            "queryType": "infinity",
+                            "infinityQuery": {
+                                "refId": "A",
+                                "type": "json",
+                                "source": "url",
+                                "parser": "backend",
+                                "format": "table",
+                                "url": "http://api:8000/api/status",
+                                "url_options": {
+                                    "method": "GET"
+                                },
+                                "root_selector": "",
+                                "columns": [
+                                    {
+                                        "selector": "cpu_calibration",
+                                        "text": "cpu_calibration",
+                                        "type": "string"
+                                    }
+                                ]
+                            }
+                        }
+                    },
+                    "refresh": "onTimeRangeChanged",
+                    "regex": "",
+                    "sort": "disabled",
+                    "options": [],
+                    "multi": false,
+                    "includeAll": false,
+                    "allowCustomValue": false,
+                    "hide": "hideVariable",
+                    "skipUrlSync": true
+                }
+            },
+            {
+                "kind": "QueryVariable",
+                "spec": {
+                    "name": "calibration_card",
+                    "current": {
+                        "text": "",
+                        "value": ""
+                    },
+                    "query": {
+                        "kind": "DataQuery",
+                        "group": "yesoreyeram-infinity-datasource",
+                        "version": "v0",
+                        "datasource": {
+                            "name": "df5tfgbpfeakgc"
+                        },
+                        "spec": {
+                            "queryType": "infinity",
+                            "infinityQuery": {
+                                "refId": "A",
+                                "type": "json",
+                                "source": "url",
+                                "parser": "backend",
+                                "format": "table",
+                                "url": "http://api:8000/api/status",
+                                "url_options": {
+                                    "method": "GET"
+                                },
+                                "root_selector": "",
+                                "columns": [
+                                    {
+                                        "selector": "calibration_card",
+                                        "text": "calibration_card",
+                                        "type": "string"
+                                    }
+                                ]
+                            }
+                        }
+                    },
+                    "refresh": "onTimeRangeChanged",
+                    "regex": "",
+                    "sort": "disabled",
+                    "options": [],
+                    "multi": false,
+                    "includeAll": false,
+                    "allowCustomValue": false,
+                    "hide": "hideVariable",
+                    "skipUrlSync": true
+                }
+            },
+            {
                 "kind": "CustomVariable",
                 "spec": {
                     "name": "period",
@@ -9556,7 +10629,7 @@
                 "spec": {
                     "name": "hidden",
                     "label": "Hidden plots",
-                    "query": "none,goal-now,goal,turnaround,observed,usage-now,usage,usage-share,usage-workers,decision-now,scenarios,decision-workers,decision-shares,decision-log,scheduling-now,completion,queue,jobs,jobs-left,arrivals,utilization-now,cpu,demand,cpu-hosts,idle-hosts,energy-now,energy,intensity,idle-power,accuracy-now,power,mape,r,error,energy-error",
+                    "query": "none,goal-now,goal,turnaround,observed,usage-now,usage,usage-share,usage-workers,decision-now,scenarios,decision-workers,decision-shares,decision-log,scheduling-now,completion,queue,jobs,jobs-left,arrivals,utilization-now,cpu,demand,cpu-hosts,idle-hosts,energy-now,energy,intensity,idle-power,accuracy-now,power,mape,r,error,energy-error,cpu-now,cpu-profile,cpu-jobs,cpu-table",
                     "current": {
                         "text": [
                             "none",
@@ -9757,6 +10830,26 @@
                         {
                             "text": "energy-error",
                             "value": "energy-error",
+                            "selected": false
+                        },
+                        {
+                            "text": "cpu-now",
+                            "value": "cpu-now",
+                            "selected": false
+                        },
+                        {
+                            "text": "cpu-profile",
+                            "value": "cpu-profile",
+                            "selected": false
+                        },
+                        {
+                            "text": "cpu-jobs",
+                            "value": "cpu-jobs",
+                            "selected": false
+                        },
+                        {
+                            "text": "cpu-table",
+                            "value": "cpu-table",
                             "selected": false
                         }
                     ],

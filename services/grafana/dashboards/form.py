@@ -72,9 +72,12 @@ BOX = """.lever { height: 100%; display: flex; flex-direction: column; justify-c
 .lever > small:last-child { margin: 4px 0 0; font-size: 11px; }
 .lever i { font-style: normal; }
 .lever a { font-size: 11px; color: #8e8e8e; white-space: nowrap; }
-.lever:hover a { color: #6e9fff; }"""
+.lever:hover a { color: #6e9fff; }
+.lever[data-cpu="on"] .power { display: none; }"""
 # a box, once clicked: larger, over the screen, with what its levers take; and a change sent, pulsing
-OPEN = """.opendt-lever { position: absolute; z-index: 1000; display: flex; flex-direction: column; gap: 6px;
+OPEN = """/* a box of the power model's calibration, on a twin that calibrates its CPU profiles instead (group) */
+[data-viz-panel-key]:has(.lever.power[data-cpu="on"]) { display: none; }
+.opendt-lever { position: absolute; z-index: 1000; display: flex; flex-direction: column; gap: 6px;
   padding: 12px; background: var(--panel); border: 1px solid #3d71d9; border-radius: 2px; color: var(--ink);
   font-size: 14px; }
 .opendt-lever small { font-size: 12px; color: #8e8e8e; margin-top: 4px; }
@@ -108,20 +111,30 @@ def value(element):
     return "<i" + "".join(f' data-{k}="{v}"' for k, v in data.items()) + f">{{{{{key}}}}}</i>"
 
 
-def group(title, levers, link=None, note="", shown=()):
+CPU_HIDES = ' class="power"'  # a lever hidden while the twin calibrates its CPU profiles (group)
+
+
+def group(title, levers, link=None, note="", shown=(), power=()):
     """Levers of a category in a box, as values of the twin's: each its name and its value now (two: from-to); a
     click opens the box larger, with what they take, and Apply, once confirmed, sends the changes to the twin (from
     the browser, to the API's port); `levers`: (name, elements); `link`: (text, address); `note`: under them;
-    `shown`: (name, key), the twin's values shown first, set in its config only."""
+    `shown`: (name, key), the twin's values shown first, set in its config only; `power`: the names of the levers
+    of the power model's calibration, or True for the whole box, hidden on a twin that calibrates its jobs' CPU
+    profile instead (the in-vitro datacenter's, cpu_calibration on), where they change nothing it shows."""
     lines = "".join(f"<p><small>{name}</small><b>{{{{{key}}}}}</b></p>" for name, key in shown)
+    marked = set() if power is True else set(power)
     lines += "".join(
-        f'<p data-name="{name}"><small>{name}</small><b>{"-".join(map(value, elements))}</b></p>'
+        f'<p data-name="{name}"{CPU_HIDES if name in marked else ""}>'
+        f"<small>{name}</small><b>{'-'.join(map(value, elements))}</b></p>"
         for name, elements in levers
     )
     more = f'<a href="{link[1]}">{link[0]}</a>' if link else ""
     keys = [key for _, key in shown] + [e["id"] for _, elements in levers for e in elements]
+    keys += ["cpu_calibration"] if power else []
+    whole = " power" if power is True else ""
     return text(
-        f'<div class="lever"><small>{title} <a>✎</a></small>{lines}{more}{note}</div>',
+        f'<div class="lever{whole}" data-cpu="{{{{cpu_calibration}}}}"><small>{title} <a>✎</a></small>'
+        f"{lines}{more}{note}</div>",
         script("css.js", "warn.js", "box.js", control=f"{BROWSER_API}/api/control", style=OPEN),
         [status(*keys)],
         f'<div class="lever"><small>{title}</small></div>',

@@ -18,7 +18,7 @@ from odt_common import load_config_from_env
 from odt_common.config import DcVitroConfig
 from odt_common.utils import get_kafka_producer, send_message
 
-from dc_vitro import automation
+from dc_vitro import automation, cpu
 from dc_vitro.kube import kubectl, run
 
 logging.basicConfig(
@@ -87,9 +87,11 @@ def command(config: DcVitroConfig, file: str, offset: int) -> list[str]:
     return kubectl(config, *exec_, "--", "python", "-c", TAIL, path, str(offset))
 
 
-def read_new(output: bytes, offset: int, pod: str | None) -> tuple[list[dict], int, str]:
-    """The complete records in a read from `offset` of `pod`'s file, the offset the next read starts
-    from, and the pod that answered."""
+def read_new(
+    output: bytes, offset: int, pod: str | None
+) -> tuple[list[tuple[dict, int]], int, str]:
+    """The complete records in a read from `offset` of `pod`'s file, each with the offset after it, the
+    offset the next read starts from, and the pod that answered."""
     header, _, data = output.partition(b"\n")
     size, _, answered = header.decode().partition(" ")
     replaced = pod is not None and answered != pod  # a new pod starts its files again
@@ -97,14 +99,15 @@ def read_new(output: bytes, offset: int, pod: str | None) -> tuple[list[dict], i
         logger.warning(f"The file of {pod} is now of {answered}; reading it from the start")
         return [], 0, answered
     complete = data[: data.rfind(b"\n") + 1]  # a line still being written waits for the next read
-    records = []
-    for line in complete.splitlines():
+    records, end = [], offset
+    for line in complete.splitlines(keepends=True):
+        end += len(line)
         try:
             record = json.loads(line)
         except ValueError:
             record = None
         if isinstance(record, dict):
-            records.append(record)
+            records.append((record, end))
         else:  # passed over: waiting for it would stop the file for good
             logger.warning(f"Skipping a line that is not a record: {line[:200]!r}")
     return records, offset + len(complete), answered
@@ -362,9 +365,12 @@ def poll(
     publish: Callable[[str, dict], None],
     run: Callable[[list[str]], bytes] = run,
     put: Callable[[DcVitroConfig, dict], None] = put,
+    meter: cpu.Meter | None = None,
 ) -> None:
     """Publish what each file gained since the last poll, and a heartbeat after newly finished jobs;
-    a file that cannot be read waits for the next poll."""
+    a finished job with its CPU measurement, if the `meter` has one. A job whose container is still being
+    read holds the jobs after it, not the other files, until a later poll (cpu.Meter.ready). A file that
+    cannot be read waits for the next poll."""
     for file, topic in FILES.items():
         try:
             previous, offset = progress.pods.get(file), progress.offsets[file]
@@ -377,14 +383,20 @@ def poll(
                 continue
             offset = offset or 0  # with a history, the file is read from its beginning
             output = run(command(config, file, offset))
+            done = offset  # the offset after the last record dealt with
             records, offset, pod = read_new(output, offset, previous)
-            records = [record for record in records if not before(record, progress.since)]
+            records = [
+                (record, end) for record, end in records if not before(record, progress.since)
+            ]
             if previous not in (None, pod) and progress.noted != pod:  # one note per new pod
                 publish("events", replaced(file, previous, pod))
                 progress.noted = pod
             tasks, finished = progress.tasks, []
-            for record in records:
+            for record, end in records:
                 if record.get("message_type") == "task":
+                    if meter and not meter.ready(record):
+                        offset = done  # read again from this job at the next poll
+                        break
                     try:
                         record = numbered(record, tasks + 1)
                     except Exception as error:
@@ -392,14 +404,17 @@ def poll(
                         logger.warning(
                             f"Skipping a job that cannot be numbered ({error!r}): {record}"
                         )
+                        done = end
                         continue
+                    record = meter.attach(record) if meter else record
                     tasks += 1
                     finished.append(record)
                 publish(topic, record)
+                done = end
             if beat := heartbeat(finished):
                 publish(topic, beat)
             if topic == "status" and records:
-                follow(config, progress, records[-1], put)
+                follow(config, progress, records[-1][0], put)
             # after the records are on Kafka: a failure resends them under the same numbers, never skips
             progress.pods[file], progress.offsets[file], progress.tasks = pod, offset, tasks
         except Exception as error:
@@ -444,6 +459,9 @@ def main() -> int:
                 automation.automate(executor, decider)
 
         threading.Thread(target=decide, daemon=True).start()
+    meter = cpu.Meter(vitro)
+    if vitro.cpu_container:  # each job's CPU time, from its own container, for the CPU profiles
+        threading.Thread(target=meter.watch, args=(stop,), daemon=True).start()
     # what the API reads of the datacenter: the Dashboard's plots, the workers' usage, and the adaptation goal
     with Recorder(folder) as recorder:
 
@@ -454,7 +472,7 @@ def main() -> int:
             recorder.record(topic, record)
 
         while not stop.is_set():
-            poll(vitro, progress, publish)
+            poll(vitro, progress, publish, meter=meter)
             recorder.flush()
             save(folder / "progress.json", progress)
             stop.wait(vitro.poll_seconds)

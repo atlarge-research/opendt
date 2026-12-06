@@ -33,6 +33,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from api import (
     carbon_query,
+    cpu,
     data_dir,
     decider,
     goal,
@@ -239,6 +240,12 @@ def get_status():
         "workers": twin.workers(run_dir()),
         "scale_mode": "Dry run" if config.services.dc_vitro.dry_run else "Live",
         "automation": twin.automation(run_dir()),
+        # the in-vitro datacenter's CPU profiles calibrate themselves: the Dashboard shows that calibration in
+        # place of the power draw's, which only a replayed workload has
+        "cpu_calibration": "on" if config.services.simulator.cpu_profiles else "off",
+        "calibration_card": "CPU calibration"
+        if config.services.simulator.cpu_profiles
+        else "Accuracy",
     }
     if calibrator := config.services.calibrator:  # no calibrator, none of its settings
         configured |= {
@@ -288,15 +295,23 @@ def get_datacenter(
     start: datetime | None = None,
     end: datetime | None = None,
     points: Annotated[int, Query(gt=0)] = 1000,
+    hours: Annotated[float | None, Query(gt=0)] = None,
 ):
     """The in-vitro datacenter as dc-vitro observes it: per cluster state, the jobs waiting and running,
-    and the workers, all and those that take jobs; about `points` of them, counted from the latest. No
-    rows for a replayed workload, which has no observed state."""
+    and the workers, all and those that take jobs; about `points` of them, counted from the latest. With
+    `hours`, those of the last hours by the clock, whatever `start` and `end` (the twin's time) say, after
+    a row without values at the window's start, so a plot shows the whole window. No rows for a replayed
+    workload, which has no observed state."""
     path = run_dir() / "vitro" / "observed.jsonl"
     if not path.exists() or not path.stat().st_size:
         return Response('{"data": []}', media_type="application/json")
+    if hours:
+        start, end = pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=hours), None
     observed = pd.read_json(path, lines=True).set_index("timestamp").sort_index()[start:end]
-    observed = observed.iloc[:: -max(1, len(observed) // points)][::-1].reset_index()
+    observed = observed.iloc[:: -max(1, len(observed) // points)][::-1]
+    if hours:
+        observed = pd.concat([pd.DataFrame(index=pd.DatetimeIndex([start])), observed])
+    observed = observed.rename_axis("timestamp").reset_index()
     data = observed.to_json(orient="records", date_format="iso")
     return Response(f'{{"data": {data}}}', media_type="application/json")
 
@@ -317,6 +332,42 @@ def thinned(table: pd.DataFrame, points: int) -> pd.DataFrame:
 def policy():
     """What the decision maker aims for: the adaptation goal, as configured for the simulator."""
     return app.state.config.services.simulator.decision
+
+
+def cpu_profiles() -> dict[str, float]:
+    return app.state.config.services.simulator.cpu_profiles or {}
+
+
+@app.get("/api/cpu/calibration")
+def get_cpu_calibration():
+    """Per kind of job with a CPU profile: the profile now, the valid measurements in the last 10 minutes and the
+    latest check (it checks every 5 s at most), as of the latest check; the latest update, from → to, and when. A
+    check that leaves the profile as it was is no update. None without CPU profiles."""
+    rows = cpu.calibration(run_dir(), cpu_profiles())
+    return Response(json.dumps({"data": rows}), media_type="application/json")
+
+
+@app.get("/api/cpu/profile")
+def get_cpu_profile(start: datetime | None = None, end: datetime | None = None):
+    """Per kind of job, its CPU profile from `start` to `end` (default: the last day): at `start`, at each
+    update, and at `end`."""
+    end_ = utc(end) or pd.Timestamp.now(tz="UTC")
+    start_ = utc(start) or end_ - pd.Timedelta(days=1)
+    rows = cpu.profile(run_dir(), cpu_profiles(), start_, end_)
+    return Response(json.dumps({"data": rows}), media_type="application/json")
+
+
+@app.get("/api/cpu/jobs")
+def get_cpu_jobs(start: datetime | None = None, end: datetime | None = None):
+    """The completed jobs from `start` to `end`, matched by their Kubernetes Job's uid (with OpenDC's task id and
+    the observer's): each one's CPU time as measured in its container and as modeled (the profile it was simulated
+    with, over the same run time), and their difference. `summary`: the jobs with both, their totals and
+    difference, and the jobs without a measurement, counted on neither side (never as 0)."""
+    if not cpu_profiles():
+        return Response('{"summary": {}, "data": []}', media_type="application/json")
+    summary, rows = cpu.jobs(run_dir(), utc(start), utc(end))
+    body = json.dumps({"summary": summary, "data": rows})
+    return Response(body, media_type="application/json")
 
 
 @app.get("/api/goal")

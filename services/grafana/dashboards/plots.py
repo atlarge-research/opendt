@@ -167,11 +167,48 @@ def dashed(panel, name, **props):
     return panel
 
 
+def observed(panel):
+    """A plot of the datacenter as observed, not of the twin: the last 24 hours by the real clock, moving on at
+    every refresh, whatever time the screen shows the twin at (Week, Day, 6 h). A trend over the observation
+    time, as a number: a time series would be drawn over the screen's time, and Grafana keeps a panel's own
+    relative time only while the screen's time is relative too, never the twin's fixed one."""
+    panel["type"] = "trend"
+    panel["options"]["xField"] = "timestamp"
+    as_number = {"targetField": "timestamp", "destinationType": "number"}
+    panel["transformations"].insert(
+        0, {"id": "convertFieldType", "options": {"conversions": [as_number]}}
+    )
+    time = next(
+        o for o in panel["fieldConfig"]["overrides"] if o["matcher"]["options"] == "timestamp"
+    )
+    time["properties"] = [
+        {"id": "custom.axisLabel", "value": "Observed time [UTC]"},
+        {"id": "unit", "value": "time:MM-DD HH:mm"},
+        {"id": "min", "value": None},
+        {"id": "decimals", "value": None},
+    ]
+    return panel
+
+
 # the adaptation goal (tiles.yaml): a share of the jobs within a time; green from the share, red under it
 GOAL = CONFIG["goal"]
 GOAL_SHARE = {0: "red", GOAL["share"]: "green"}
 GOAL_TIME = {0: "green", GOAL["seconds"]: "red"}
 GOAL_URL = f"{API}/api/goal"
+# the CPU self-calibration (api/cpu.py): the profile now, its measurements in the window, its latest check and update
+CPU = f"{API}/api/cpu"
+CPU_NOW = [
+    ("profile", "Profile [cores]"),
+    ("measurements", "Measurements, 10 min"),
+    ("checked", "Last check", "timestamp"),
+    ("update", "Last update", "string"),
+]
+CPU_UNITS = [
+    override("Profile [cores]", decimals=4),
+    override("Measurements, 10 min", decimals=0),
+    override("Last check", unit="dateTimeAsIsoNoDateIfToday"),
+]
+
 DECISION, HISTORY = f"{API}/api/decision", f"{API}/api/decision/history"
 USAGE = f"{API}/api/usage"
 # a worker's usage, in the colour of what it means: busy is work done, idle is capacity paid for and not used
@@ -260,25 +297,27 @@ ROWS = {
             "Goal [s]",
             custom__drawStyle="line",
         ),
-        "observed": timeseries(
-            "Jobs and workers, observed",
-            f"{API}/api/datacenter" + RANGE,
-            "Jobs, workers",
-            {
-                "Jobs waiting": YELLOW,
-                "Jobs running": BLUE,
-                "Workers taking jobs": GREEN,
-                "Workers": GREY,
-            },
-            [
-                ("jobs_waiting", "Jobs waiting"),
-                ("jobs_running", "Jobs running"),
-                ("workers_taking_jobs", "Workers taking jobs"),
-                ("workers", "Workers"),
-            ],
-            unit="locale",
-            decimals=0,
-            apart=["Workers"],
+        "observed": observed(
+            timeseries(
+                "Jobs and workers, observed",
+                f"{API}/api/datacenter?hours=24",
+                "Jobs, workers",
+                {
+                    "Jobs waiting": YELLOW,
+                    "Jobs running": BLUE,
+                    "Workers taking jobs": GREEN,
+                    "Workers": GREY,
+                },
+                [
+                    ("jobs_waiting", "Jobs waiting"),
+                    ("jobs_running", "Jobs running"),
+                    ("workers_taking_jobs", "Workers taking jobs"),
+                    ("workers", "Workers"),
+                ],
+                unit="locale",
+                decimals=0,
+                apart=["Workers"],
+            )
         ),
     },
     # how the in-vitro datacenter's workers are used: capacity paid for (taking jobs) against capacity used (busy)
@@ -726,7 +765,74 @@ ROWS = {
             signed=True,
         ),
     },
+    # in place of Twin accuracy on the in-vitro datacenter (screens.py): its jobs' CPU profile calibrates itself
+    "CPU calibration": {
+        "cpu-now": stat(
+            "Overview",
+            f"{CPU}/calibration",
+            CPU_NOW,
+            [
+                *CPU_UNITS,
+                override("Jobs matched", decimals=0),
+                override("Modeled − measured", unit="percent", decimals=2),
+            ],
+            more=[
+                target(
+                    f"{CPU}/jobs" + RANGE,
+                    [
+                        ("matched", "Jobs matched"),
+                        ("measured_cpu_s", "Measured CPU [s]"),
+                        ("modeled_cpu_s", "Modeled CPU seconds"),
+                        ("difference_pct", "Modeled − measured"),
+                    ],
+                )
+                | {"root_selector": "summary"}
+            ],
+            decimals=1,
+        ),
+        "cpu-profile": timeseries(
+            "CPU profile of image-batch",
+            f"{CPU}/profile" + RANGE,
+            "Profile [cores]",
+            {"Profile": BLUE},
+            [("profile", "Profile")],
+            decimals=4,
+            lineInterpolation="stepAfter",
+        ),
+        "cpu-jobs": timeseries(
+            "CPU seconds per job, measured vs. modeled",
+            f"{CPU}/jobs" + RANGE,
+            "CPU time [s]",
+            {"Measured": GREEN, "Modeled CPU seconds": BLUE},
+            [("measured_cpu_s", "Measured"), ("modeled_cpu_s", "Modeled CPU seconds")],
+            decimals=1,
+            drawStyle="points",
+            pointSize=6,
+        ),
+        "cpu-table": table(
+            "Jobs, measured vs. modeled CPU",
+            f"{CPU}/jobs" + RANGE,
+            [
+                ("completed", "Completed", "timestamp"),
+                ("uid", "Job uid", "string"),
+                ("task_id", "OpenDC task"),
+                ("observer_task_id", "Observer task"),
+                ("run_s", "Run [s]"),
+                ("measured_cpu_s", "Measured CPU [s]"),
+                ("modeled_cpu_s", "Modeled CPU seconds"),
+                ("difference_cpu_s", "Modeled − measured [s]"),
+            ],
+            [
+                *units("none", "OpenDC task", "Observer task", decimals=0),
+                *units("none", "Run [s]", "Measured CPU [s]", "Modeled CPU seconds", decimals=2),
+                *units("none", "Modeled − measured [s]", decimals=2),
+            ],
+            sort="Completed",
+        ),
+    },
 }
+# a profile moves by thousandths: an axis from 0 would show no step
+del ROWS["CPU calibration"]["cpu-profile"]["fieldConfig"]["defaults"]["min"]
 
 # shares, of jobs within the goal: none above all of them
 for key, panel in (
@@ -924,9 +1030,10 @@ GROUPS = {
         ),
         "Intensity [gCO₂/kWh]",
     ),
-    # 10% is the community-accepted error rate (question 1.1)
+    # 10% is the community-accepted error rate (question 1.1). On the in-vitro datacenter, which has no power
+    # draw to compare, the CPU self-calibration instead: the API names the card, and gives only its numbers
     "accuracy-group": stat(
-        "Accuracy",
+        "${calibration_card}",
         f"{ACCURACY}?minutes=5",
         [("mape", "MAPE, 5 min")],
         [
@@ -940,11 +1047,13 @@ GROUPS = {
             target(
                 ACCURACY,
                 [("mape", "MAPE, 1 h"), ("energy_error_pct", "Energy error so far"), ("r", "r")],
-            )
+            ),
+            target(f"{CPU}/calibration", CPU_NOW),
         ],
         decimals=1,
     ),
 }
+GROUPS["accuracy-group"]["fieldConfig"]["overrides"] += CPU_UNITS
 # the (i) of each panel, by its name
 PANELS = {
     **{key: plot for plots in ROWS.values() for key, plot in plots.items()},

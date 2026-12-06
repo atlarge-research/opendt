@@ -61,7 +61,9 @@ LEVERS = {
     # the in-vitro datacenter itself: a worker cordoned or uncordoned, one at a time
     "lever-workers": scaler(),
     "lever-grid": group("Grid", [("CO₂ zone", [ZONE])]),
-    "lever-twin": group("Twin", [("Speed", [SPEED]), ("Calibration", [CALIBRATION])]),
+    "lever-twin": group(
+        "Twin", [("Speed", [SPEED]), ("Calibration", [CALIBRATION])], power=["Calibration"]
+    ),
     "lever-calibrator": group(
         "Self-calibrator",
         [
@@ -74,6 +76,7 @@ LEVERS = {
         "<var>P</var><sub>idle</sub>)(2<var>u</var> − <var>u</var><sup><var>r</var></sup>)</small>",
         # of the calibrator, and its memory: in the config, not on screen, so a laptop does not run out
         shown=[("Parallel runs", "parallel_simulations")],
+        power=True,
     ),
 }
 
@@ -100,7 +103,16 @@ SHOWN = (
     "Decision maker's recommendations",
     "Performance",
     "Twin accuracy",
+    "CPU calibration",
 )
+# the calibration a twin shows: of the power draw (Twin accuracy) on a replayed workload, of the jobs' CPU profile
+# on the in-vitro datacenter, which has no power draw to compare; the API tells which (cpu_calibration)
+CPU_ON = query("cpu", status("cpu_calibration"))
+CARD = query("calibration_card", status("calibration_card"))
+CALIBRATED = {
+    "Twin accuracy": when("cpu", "notEquals", "on"),
+    "CPU calibration": when("cpu", "equals", "on"),
+}
 
 
 def listed(title):
@@ -124,13 +136,19 @@ detailed = screen(
         *[(name, GROUPS[name], *place) for name, *place in side_by_side(list(GROUPS), 8, 0, 16, 6)],
     ],
     rows=[
-        # a row shows while one of its plots is not hidden
-        row(title, auto([(key, picked(key)) for key in plots], len(plots)), shown=picked(*plots))
+        # a row shows while one of its plots is not hidden; a calibration's, on the twins that have it
+        row(
+            title,
+            auto([(key, picked(key)) for key in plots], len(plots)),
+            shown=CALIBRATED.get(title, picked(*plots)),
+        )
         for title, plots in ROWS.items()
     ],
     panels={key: plot for plots in ROWS.values() for key, plot in plots.items()},
     plots=ROW_PLOTS,
     variables=[
+        CPU_ON,
+        CARD,
         custom("period", "Interval", PERIODS, current="day"),
         # the hidden plots; "none", so the list is never empty
         custom(
