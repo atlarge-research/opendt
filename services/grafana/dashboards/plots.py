@@ -167,29 +167,6 @@ def dashed(panel, name, **props):
     return panel
 
 
-def observed(panel):
-    """A plot of the datacenter as observed, not of the twin: the last 24 hours by the real clock, moving on at
-    every refresh, whatever time the screen shows the twin at (Week, Day, 6 h). A trend over the observation
-    time, as a number: a time series would be drawn over the screen's time, and Grafana keeps a panel's own
-    relative time only while the screen's time is relative too, never the twin's fixed one."""
-    panel["type"] = "trend"
-    panel["options"]["xField"] = "timestamp"
-    as_number = {"targetField": "timestamp", "destinationType": "number"}
-    panel["transformations"].insert(
-        0, {"id": "convertFieldType", "options": {"conversions": [as_number]}}
-    )
-    time = next(
-        o for o in panel["fieldConfig"]["overrides"] if o["matcher"]["options"] == "timestamp"
-    )
-    time["properties"] = [
-        {"id": "custom.axisLabel", "value": "Observed time [UTC]"},
-        {"id": "unit", "value": "time:MM-DD HH:mm"},
-        {"id": "min", "value": None},
-        {"id": "decimals", "value": None},
-    ]
-    return panel
-
-
 # the adaptation goal (tiles.yaml): a share of the jobs within a time; green from the share, red under it
 GOAL = CONFIG["goal"]
 GOAL_SHARE = {0: "red", GOAL["share"]: "green"}
@@ -297,27 +274,25 @@ ROWS = {
             "Goal [s]",
             custom__drawStyle="line",
         ),
-        "observed": observed(
-            timeseries(
-                "Jobs and workers, observed",
-                f"{API}/api/datacenter?hours=24",
-                "Jobs, workers",
-                {
-                    "Jobs waiting": YELLOW,
-                    "Jobs running": BLUE,
-                    "Workers taking jobs": GREEN,
-                    "Workers": GREY,
-                },
-                [
-                    ("jobs_waiting", "Jobs waiting"),
-                    ("jobs_running", "Jobs running"),
-                    ("workers_taking_jobs", "Workers taking jobs"),
-                    ("workers", "Workers"),
-                ],
-                unit="locale",
-                decimals=0,
-                apart=["Workers"],
-            )
+        "observed": timeseries(
+            "Jobs and workers, observed",
+            f"{API}/api/datacenter" + RANGE,
+            "Jobs, workers",
+            {
+                "Jobs waiting": YELLOW,
+                "Jobs running": BLUE,
+                "Workers taking jobs": GREEN,
+                "Workers": GREY,
+            },
+            [
+                ("jobs_waiting", "Jobs waiting"),
+                ("jobs_running", "Jobs running"),
+                ("workers_taking_jobs", "Workers taking jobs"),
+                ("workers", "Workers"),
+            ],
+            unit="locale",
+            decimals=0,
+            apart=["Workers"],
         ),
     },
     # how the in-vitro datacenter's workers are used: capacity paid for (taking jobs) against capacity used (busy)

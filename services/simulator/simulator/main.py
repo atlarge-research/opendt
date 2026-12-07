@@ -4,6 +4,7 @@ import copy
 import json
 import logging
 import os
+import shutil
 import urllib.error
 import urllib.request
 from datetime import UTC, datetime, timedelta
@@ -27,6 +28,26 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 REASON_MOST = 2000  # the characters of a reason the scale API takes
+
+
+def saved_windows(directory: Path, latest: datetime | None) -> tuple[int, datetime | None]:
+    """The highest occupied window number and the newest completed time, including earlier results."""
+    number = 0
+    for path in directory.glob("run_*"):
+        suffix = path.name.removeprefix("run_")
+        if not (suffix.isascii() and suffix.isdecimal()):
+            continue
+        number = max(number, int(suffix))
+        try:
+            stamp = datetime.fromisoformat(
+                json.loads((path / "metadata.json").read_text())["simulated_time"]
+            )
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if stamp.tzinfo is None:  # older metadata may store UTC without an offset
+            stamp = stamp.replace(tzinfo=UTC)
+        latest = stamp if latest is None else max(latest, stamp)
+    return number, latest
 
 
 def profiled(task: Task, cores: float) -> Task:
@@ -174,7 +195,11 @@ class SimulationService:
         self.simulated_topology: Topology | None = None
         self.scheduler: str | None = None  # OpenDC's default until the control panel picks one
 
-        self.run_number = 0
+        self.run_number, last_window = saved_windows(
+            self.output_base_dir / "opendc", self.result_processor.last_processed_time
+        )
+        self.task_accumulator.last_simulation_time = last_window
+        self.resuming = last_window is not None
 
         self.result_cache = ResultCache()
 
@@ -187,16 +212,28 @@ class SimulationService:
             f"Simulation frequency: {simulation_frequency_minutes} minutes (simulated time)"
         )
 
-    def _run_simulation(self) -> None:
+    def _run_simulation(self, heartbeat_time: datetime | None = None) -> None:
         """One window of operation: OpenDC on the tasks so far, up to the window's end, or the run of
         the window before if nothing changed since; then the window's power to agg_results.parquet."""
         tasks = self.task_accumulator.get_all_tasks()
         if self.simulated_topology is None or not tasks:
             return
         end = self.task_accumulator.get_next_simulation_time(self.simulation_frequency)
+        if end is None:
+            return
+        if self.resuming and heartbeat_time is not None and heartbeat_time > end:
+            # Resume on the previous time grid, without waiting for a heartbeat for each elapsed window.
+            elapsed_windows = (heartbeat_time - end) // self.simulation_frequency
+            end += elapsed_windows * self.simulation_frequency
         topology = self.simulated_topology
-        self.run_number += 1
-        run_dir = self.output_base_dir / "opendc" / f"run_{self.run_number}"
+        while True:
+            self.run_number += 1
+            run_dir = self.output_base_dir / "opendc" / f"run_{self.run_number}"
+            try:
+                run_dir.mkdir(parents=True)
+            except FileExistsError:
+                continue
+            break
         cached = self.result_cache.can_reuse(topology, self.scheduler, len(tasks), end)
         if cached:
             self._reuse(self.result_cache.last_run_dir, run_dir, end)
@@ -228,12 +265,16 @@ class SimulationService:
         except Exception as e:
             logger.error(f"Failed to process simulation results: {e}", exc_info=True)
         self.task_accumulator.last_simulation_time = end
+        self.resuming = False
 
     def _reuse(self, cached: Path, run_dir: Path, end: datetime) -> None:
         """The run of the window before, copied for this window; its metadata.json, with this
         window's time, written last, as a run with metadata.json counts as complete."""
-        self.result_cache.copy_to_new_run(cached, run_dir)
+        shutil.copytree(
+            cached, run_dir, ignore=shutil.ignore_patterns("metadata.json"), dirs_exist_ok=True
+        )
         metadata = json.loads((cached / "metadata.json").read_text())
+        metadata["run_number"] = self.run_number
         metadata["simulated_time"] = end.replace(microsecond=0).isoformat()
         metadata["wall_clock_time"] = (
             datetime.now(UTC).replace(microsecond=0, tzinfo=None).isoformat()
@@ -264,7 +305,7 @@ class SimulationService:
                 for records in self.changes.poll(timeout_ms=100).values():
                     for message in records:
                         self.process_message(message)
-                self._run_simulation()
+                self._run_simulation(heartbeat_time)
         else:
             logger.warning(f"Unknown message_type: {message_type}")
 

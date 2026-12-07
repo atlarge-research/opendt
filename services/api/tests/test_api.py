@@ -23,6 +23,8 @@ def test_status(api):
     # flat, so the form fills its fields by name
     assert main.get_status() == {
         "twin_time": "2022-10-06T22:10:00+00:00",
+        "clock_mode": "simulated",
+        "display_time": "2022-10-06T22:10:00+00:00",
         "servers": "2,770 SURF-SARA",
         "hosts": 2770,
         "calibration_factor": 4.0,
@@ -240,7 +242,33 @@ def test_status_at_start(api, tmp_path, monkeypatch):
     status |= {"workers": "–", "scale_mode": "Dry run", "automation": "–"}
     status |= {"cpu_calibration": "off", "calibration_card": "Accuracy"}
     status |= {"calibration_factor": 4, "carbon_zone": "NL"}
+    status |= {"clock_mode": "simulated", "display_time": None}
     assert main.get_status() == status
+
+
+def test_observed_status_clock_advances_separately_from_simulated_time(api, run_dir):
+    (run_dir / "vitro").mkdir()
+
+    before = datetime.now(UTC)
+    status = main.get_status()
+
+    assert status["clock_mode"] == "observed"
+    assert status["twin_time"] == "2022-10-06T22:10:00+00:00"
+    assert before <= datetime.fromisoformat(status["display_time"]) <= datetime.now(UTC)
+
+
+def test_observed_status_clock_before_the_first_window(api, tmp_path, monkeypatch):
+    data_dir = tmp_path / "live"
+    monkeypatch.setenv("DATA_DIR", str(data_dir))
+    monkeypatch.setenv("WORKLOAD_DIR", str(REPO / "workload" / "SURF"))
+    (data_dir / "run" / "vitro").mkdir(parents=True)
+
+    before = datetime.now(UTC)
+    status = main.get_status()
+
+    assert status["clock_mode"] == "observed"
+    assert "twin_time" not in status
+    assert before <= datetime.fromisoformat(status["display_time"]) <= datetime.now(UTC)
 
 
 def test_datacenter_as_observed(api, run_dir):
@@ -286,6 +314,27 @@ def test_datacenter_the_last_hours_by_the_clock(api, run_dir):
         None,
         2,
     ]
+
+
+def test_datacenter_by_the_screens_time(api, run_dir):
+    now = datetime.now(UTC)
+    rows = [
+        {"timestamp": (now - timedelta(hours=h)).isoformat(), "jobs_waiting": n, "jobs_running": 0}
+        | {"workers": 6, "workers_taking_jobs": 3}
+        for n, h in enumerate((30, 10, 2))
+    ]
+    (run_dir / "vitro").mkdir()
+    (run_dir / "vitro" / "observed.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    # 6 h: the last 6 hours by the clock; Day (and Week): the last 24
+    for window, hours, waiting in (
+        ("hours", 6, [None, 2]),
+        ("day", 24, [None, 1, 2]),
+        ("week", 24, [None, 1, 2]),
+    ):
+        recent = data(main.get_datacenter(window=window, points=1000))
+        assert [row["jobs_waiting"] for row in recent] == waiting
+        start = datetime.fromisoformat(recent[0]["timestamp"].replace("Z", "+00:00"))
+        assert abs(start - (now - timedelta(hours=hours))) < timedelta(minutes=1)
 
 
 def decided(node, action="cordon", reason="idle", dry_run=True, minute=7, **more):

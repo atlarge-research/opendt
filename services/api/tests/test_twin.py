@@ -13,6 +13,23 @@ def test_windows(run_dir):
     assert [w.name for w in twin.windows(run_dir)] == ["run_1", "run_2"]
 
 
+def test_restarted_window_numbers_do_not_set_the_clock_back(run_dir):
+    write_window(run_dir, 21, 8, hosts=277, active=[15])
+
+    assert [w.name for w in twin.windows(run_dir)] == ["run_1", "run_21", "run_2"]
+    assert twin.status(run_dir)["twin_time"] == pd.Timestamp("2022-10-06T22:10:00Z")
+
+
+def test_window_counts_after_its_metadata_is_complete(run_dir):
+    metadata = run_dir / "simulator" / "opendc" / "run_3" / "metadata.json"
+    metadata.write_text('{"simulated_time":')
+
+    assert [w.name for w in twin.windows(run_dir)] == ["run_1", "run_2"]
+
+    metadata.write_text(json.dumps({"simulated_time": "2022-10-06T22:15:00Z"}))
+    assert [w.name for w in twin.windows(run_dir)] == ["run_1", "run_2", "run_3"]
+
+
 def test_cluster_slices(run_dir):
     cluster = twin.cluster(run_dir)
     assert cluster["timestamp"].dt.strftime("%H:%M:%S").tolist() == [

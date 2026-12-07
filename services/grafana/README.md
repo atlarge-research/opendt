@@ -13,6 +13,10 @@ screen, the time window, the decisions markers, and the interval of the totals);
 shown). The view changes at once; the levers, after Apply. The screens always run in Grafana's kiosk mode (no menus,
 no bars), and start on Day.
 
+On a live datacenter, **Week**, **Day**, and **6 h** show the last seven days, 24 hours, or six hours in UTC.
+Time-series panels share that range, including the observed jobs and workers. A replay follows its simulated clock.
+Dates specified in the URL or selected by zooming stay fixed until you choose a time preset.
+
 - **OpenDT, dashboard** (the home page): the decisions and four groups of the twin's numbers now (power, jobs and
   hosts, sustainability, accuracy); then a row each for the in-vitro datacenter as observed (the adaptation goal: the
   share of jobs within it, recent and so far, each job's turnaround against it, the late jobs not done yet, and the

@@ -16,8 +16,8 @@ const said = async (response) => {
 const ask = (path, body, method = 'POST') => fetch(api + path, body
   ? { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
   : undefined).then(said);
-const clock = (iso) => new Date(iso).toLocaleTimeString();
-// the automation as a person reads it, e.g., On, by queue-policy; Held until 20:15:00, after a manual change
+const clock = (iso) => new Date(iso).toISOString().slice(11, 19) + ' UTC';
+// the automation as a person reads it, e.g., On, by queue-policy; Held until 20:15:00 UTC, after a manual change
 const automation = ({ enabled, decider, held_until, cooling_until }) =>
   !enabled ? 'Paused: decisions are only manual'
     : (held_until ? 'Held until ' + clock(held_until) + ', after a manual change'

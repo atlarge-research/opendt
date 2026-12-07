@@ -5,6 +5,7 @@ import re
 import build
 import screens
 import steps
+from panels import API, RANGE
 
 
 def test_dashboards_are_built(tmp_path):
@@ -105,3 +106,23 @@ def test_starting_first():
         [first, *_] = board["spec"]["layout"]["spec"]["rows"]
         items = first["spec"]["layout"]["spec"]["items"]
         assert [i["spec"]["element"]["name"] for i in items] == list(screens.STARTING)
+
+
+def test_observed_jobs_and_goal_charts_use_the_dashboard_range():
+    plots = screens.ROWS["Datacenter, observed"]
+    observed = plots["observed"]
+    assert observed["type"] == "timeseries"
+    assert observed["targets"][0]["url"] == f"{API}/api/datacenter" + RANGE
+    assert plots["goal"]["targets"][0]["url"] == f"{API}/api/goal" + RANGE + "&minutes=1&recent=10"
+    assert plots["turnaround"]["targets"][0]["url"] == f"{API}/api/goal/jobs" + RANGE
+
+
+def test_live_overview_can_show_before_the_first_simulation_window():
+    [startup, main, *_] = screens.detailed["spec"]["layout"]["spec"]["rows"]
+    start_if, show_if = [r["spec"]["conditionalRendering"]["spec"] for r in (startup, main)]
+    assert start_if["condition"] == "and"
+    assert show_if["condition"] == "or"
+    assert [r["spec"] for r in show_if["items"]] == [
+        {"variable": "twin", "operator": "notEquals", "value": ""},
+        {"variable": "clock_mode", "operator": "equals", "value": "observed"},
+    ]

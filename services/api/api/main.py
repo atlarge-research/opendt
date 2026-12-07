@@ -230,16 +230,17 @@ def get_progress():
 
 @app.get("/api/status")
 def get_status():
-    """The control panel's values, flat: the twin's time and topology, and the runtime settings as configured or
-    as sent last."""
+    """The control panel's values, flat: the last simulated window, the dashboard clock, and runtime settings."""
     config = app.state.config
+    run = run_dir()
+    observed = (run / "vitro").is_dir()
     configured = {
         "speed_factor": config.global_config.speed_factor,
         "calibration": config.global_config.calibration_enabled,
         # the in-vitro datacenter's workers that take jobs, and whether a scale decision runs kubectl
-        "workers": twin.workers(run_dir()),
+        "workers": twin.workers(run),
         "scale_mode": "Dry run" if config.services.dc_vitro.dry_run else "Live",
-        "automation": twin.automation(run_dir()),
+        "automation": twin.automation(run),
         # the in-vitro datacenter's CPU profiles calibrate themselves: the Dashboard shows that calibration in
         # place of the power draw's, which only a replayed workload has
         "cpu_calibration": "on" if config.services.simulator.cpu_profiles else "off",
@@ -255,15 +256,16 @@ def get_status():
             "calibration_points": calibrator.linspace_points,
             "mape_window": calibrator.mape_window_minutes,
         }
-    if not twin.windows(run_dir()):  # starting: what is configured, and the workload's topology
+    if twin.windows(run):
+        simulated = twin.status(run)
+        simulated["twin_time"] = simulated["twin_time"].isoformat()
+        status = {**configured, **app.state.settings, **simulated}
+    else:
         start = twin.setup(json.loads(workload().topology_file.read_text()))
-        return {**configured, **start, **app.state.settings}
-    status = twin.status(run_dir())
-    return {
-        **configured,
-        **app.state.settings,
-        **status,
-        "twin_time": status["twin_time"].isoformat(),
+        status = {**configured, **start, **app.state.settings}
+    return status | {
+        "clock_mode": "observed" if observed else "simulated",
+        "display_time": datetime.now(UTC).isoformat() if observed else status.get("twin_time"),
     }
 
 
@@ -296,15 +298,18 @@ def get_datacenter(
     end: datetime | None = None,
     points: Annotated[int, Query(gt=0)] = 1000,
     hours: Annotated[float | None, Query(gt=0)] = None,
+    window: Literal["week", "day", "hours"] | None = None,
 ):
     """The in-vitro datacenter as dc-vitro observes it: per cluster state, the jobs waiting and running,
     and the workers, all and those that take jobs; about `points` of them, counted from the latest. With
     `hours`, those of the last hours by the clock, whatever `start` and `end` (the twin's time) say, after
-    a row without values at the window's start, so a plot shows the whole window. No rows for a replayed
-    workload, which has no observed state."""
+    a row without values at the window's start. The relative shortcut `window` selects 6 hours with
+    `hours` and 24 hours with `day` or `week`. With neither shortcut the dashboard uses `start` and
+    `end` for the same range as its other plots. No rows for a replayed workload."""
     path = run_dir() / "vitro" / "observed.jsonl"
     if not path.exists() or not path.stat().st_size:
         return Response('{"data": []}', media_type="application/json")
+    hours = hours or (window and (6 if window == "hours" else 24))
     if hours:
         start, end = pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=hours), None
     observed = pd.read_json(path, lines=True).set_index("timestamp").sort_index()[start:end]

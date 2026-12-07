@@ -1,6 +1,6 @@
 """Grafana's v2 dashboard format: elements, layouts, variables, and the decisions markers."""
 
-from panels import API, DECIDED, DS, WEEK, status, target
+from panels import API, DECIDED, DS, status, target
 
 
 def data_query(target):
@@ -97,6 +97,15 @@ def all_of(*rules):
     return {
         "kind": "ConditionalRenderingGroup",
         "spec": {"visibility": "show", "condition": "and", "items": items},
+    }
+
+
+def any_of(*rules):
+    """Shown while at least one of the conditions holds."""
+    items = [item for rule in rules for item in rule["spec"]["items"]]
+    return {
+        "kind": "ConditionalRenderingGroup",
+        "spec": {"visibility": "show", "condition": "or", "items": items},
     }
 
 
@@ -226,7 +235,8 @@ def dashboard(uid, title, panels, layout, variables=(), window="day"):
             ],
             "timeSettings": {
                 "timezone": "utc",
-                **WEEK,
+                "from": "now-24h",
+                "to": "now",
                 "autoRefresh": "5s",
                 "autoRefreshIntervals": ["5s", "10s", "30s", "1m", "5m"],
                 "hideTimepicker": True,  # the control panel's Time instead; so full screen has no top bar

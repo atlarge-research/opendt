@@ -159,7 +159,7 @@ def timeseries(
         options["xField"] = "hours"
     else:
         query = target(url, [TIME, *columns], computed)
-        overrides["timestamp"] = {"custom__axisLabel": "Simulated time [UTC]"}
+        overrides["timestamp"] = {"custom__axisLabel": "Time [UTC]"}
     return {
         "type": "trend" if csv else "timeseries",
         "title": title,

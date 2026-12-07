@@ -114,6 +114,10 @@ def value(element):
 CPU_HIDES = ' class="power"'  # a lever hidden while the twin calibrates its CPU profiles (group)
 
 
+def screen_link(uid):
+    return f"/d/{uid}?${{__url_time_range}}&${{window:queryparam}}&${{markers:queryparam}}&kiosk"
+
+
 def group(title, levers, link=None, note="", shown=(), power=()):
     """Levers of a category in a box, as values of the twin's: each its name and its value now (two: from-to); a
     click opens the box larger, with what they take, and Apply, once confirmed, sends the changes to the twin (from
@@ -128,14 +132,21 @@ def group(title, levers, link=None, note="", shown=(), power=()):
         f"<small>{name}</small><b>{'-'.join(map(value, elements))}</b></p>"
         for name, elements in levers
     )
-    more = f'<a href="{link[1]}">{link[0]}</a>' if link else ""
+    more = f'<a data-href="{screen_link(link[1])}">{link[0]}</a>' if link else ""
     keys = [key for _, key in shown] + [e["id"] for _, elements in levers for e in elements]
     keys += ["cpu_calibration"] if power else []
     whole = " power" if power is True else ""
     return text(
         f'<div class="lever{whole}" data-cpu="{{{{cpu_calibration}}}}"><small>{title} <a>✎</a></small>'
         f"{lines}{more}{note}</div>",
-        script("css.js", "warn.js", "box.js", control=f"{BROWSER_API}/api/control", style=OPEN),
+        script(
+            *(["links.js"] if link else []),
+            "css.js",
+            "warn.js",
+            "box.js",
+            control=f"{BROWSER_API}/api/control",
+            style=OPEN,
+        ),
         [status(*keys)],
         f'<div class="lever"><small>{title}</small></div>',
         BOX,
@@ -187,11 +198,11 @@ def choose(key, choices):
 
 
 def brand(uid, plots=(), period=True):
-    """The view: the logo, the twin's time, and the screens (a click on one shows it, with the same time and
+    """The view: the logo, the dashboard's clock, and the screens (a click on one shows it, with the same time and
     markers); then the time shown, the markers, the interval (`period`), and the theme, at once on a click; `plots`:
     (row, [(key, title)]) to show or hide, in a window that ☰ Plots opens."""
     tabs = "".join(
-        f'<a data-href="/d/{key}?${{__url_time_range}}&${{markers:queryparam}}&kiosk" style="{TAB}'
+        f'<a data-href="{screen_link(key)}" style="{TAB}'
         + ('; background: #3d71d9; color: white">' if key == uid else '">')
         + f"{name}</a>"
         for key, name in SCREENS
@@ -206,7 +217,7 @@ def brand(uid, plots=(), period=True):
     logo = (
         '<div style="gap: 12px; font-size: 22px; font-weight: 600"><img src="/public/img/opendt.png" height="36">'
         'OpenDT<span style="margin-left: auto; font-size: 14px; font-weight: 400; font-variant-numeric: tabular-nums"'
-        ' data-time="{{twin_time}}">'
+        ' data-time="{{twin_time}}" data-display-time="{{display_time}}" data-clock-mode="{{clock_mode}}">'
         f'</span><a class="theme" style="{TAB}"></a></div>'  # light or dark, grafana.js
     )
     html = f'<div class="view">{logo}<div>{tabs}</div><div>{view}</div></div>'
@@ -220,4 +231,8 @@ def brand(uid, plots=(), period=True):
         plots=plots,
         style=DIALOG,
     )
-    return text(html, code, [status("twin_time")], html.replace("{{twin_time}}", ""), VIEW)
+    keys = ("twin_time", "display_time", "clock_mode")
+    default = html
+    for key in keys:
+        default = default.replace(f"{{{{{key}}}}}", "")
+    return text(html, code, [status(*keys)], default, VIEW)

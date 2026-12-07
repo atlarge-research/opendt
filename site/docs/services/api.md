@@ -59,7 +59,7 @@ The screens in Grafana read and change the twin through these endpoints:
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | /api/progress | While the twin starts: the step it is at and a tip |
-| GET | /api/status | The control panel's values: the twin's time and topology, and the runtime settings |
+| GET | /api/status | The last simulated window's time (`twin_time`), the dashboard clock (`display_time`, with mode `observed` or `simulated`), the topology, and the runtime settings |
 | PATCH | /api/control | Change the running twin (fields below) |
 | GET | /api/cluster | Hosts, jobs, CPU of the hosts, energy, and CO2, over time (`start`, `end`, `points`) |
 | GET | /api/totals | Energy [kWh], CO2 [kg], and embodied CO2 [kg] per period |
@@ -71,7 +71,7 @@ The screens in Grafana read and change the twin through these endpoints:
 | GET, POST | /api/hosts | The host groups of the Topology table; POST saves a row (changed, added, or removed) |
 | GET | /api/components | The names the Topology tables' lists offer (CPUs, GPUs, racks) |
 | GET, POST | /api/prefabs | The prefab CPUs, GPUs, and racks; POST saves a row |
-| GET | /api/datacenter | The in-vitro datacenter as dc-vitro observes it: jobs waiting and running, workers, over time; with `hours`, the last hours by the clock, whatever the twin's time (the plot Jobs and workers, observed) |
+| GET | /api/datacenter | Jobs waiting and running, and workers, over the dashboard's selected `start` and `end`. The relative shortcuts `hours` and `window` use the real clock. `window=hours` selects 6 hours, and `window=day` or `window=week` selects 24 hours |
 | GET | /api/goal | How the in-vitro datacenter meets the adaptation goal (below) |
 | GET | /api/goal/jobs | Each job the goal counts: a finished one at its completion (wait, run time, turnaround [s]), a late one not done yet at the latest cluster state (its age so far, `late_s`); whether it met the goal (`start`, `end`, `points`) |
 | GET | /api/cpu/calibration | Per kind of job with a CPU profile (`simulator.cpu_profiles`): the profile now, the valid measurements of the last 10 minutes, the last check, and the last update (`from → to at` its time); a check that leaves the profile as it was is no update. Nothing without CPU profiles |

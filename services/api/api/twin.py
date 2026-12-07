@@ -64,19 +64,30 @@ DONE: dict[
 
 
 def windows(run_dir: Path) -> list[Path]:
-    """The complete windows, in order; only the newer ones are looked for (a run has thousands)."""
+    """The complete windows by simulated time, including runs whose window numbers restarted."""
     folder = run_dir / "simulator" / "opendc"
     known = DONE.get(folder, frozenset())
     names = os.listdir(folder) if folder.exists() else []
-    new = {folder / n for n in names if n.startswith("run_")} - known
-    if done := {w for w in new if (w / "metadata.json").exists()}:
+    new = {
+        folder / n for n in names if n.startswith("run_") and n.removeprefix("run_").isdigit()
+    } - known
+    done = set()
+    for window in new:
+        try:
+            end_time(window)
+        except (OSError, ValueError, KeyError):
+            continue  # the simulator may still be writing metadata
+        done.add(window)
+    if done:
         known = DONE[folder] = known | done
-    return sorted(known, key=lambda w: int(w.name.split("_")[1]))
+    return sorted(known, key=lambda w: (end_time(w), int(w.name.removeprefix("run_"))))
 
 
 @cache  # a complete window never changes
 def end_time(window: Path) -> pd.Timestamp:
-    return pd.Timestamp(json.loads((window / "metadata.json").read_text())["simulated_time"])
+    return pd.to_datetime(
+        json.loads((window / "metadata.json").read_text())["simulated_time"], utc=True
+    )
 
 
 def slices(run_dir: Path):
