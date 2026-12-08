@@ -241,6 +241,8 @@ def get_status():
         "workers": twin.workers(run),
         "scale_mode": "Dry run" if config.services.dc_vitro.dry_run else "Live",
         "automation": twin.automation(run),
+        # the namespace of the service the in-vitro datacenter is connected to (dc-vitro.namespace)
+        "namespace": config.services.dc_vitro.namespace if observed else "–",
         # the in-vitro datacenter's CPU profiles calibrate themselves: the Dashboard shows that calibration in
         # place of the power draw's, which only a replayed workload has
         "cpu_calibration": "on" if config.services.simulator.cpu_profiles else "off",
@@ -692,7 +694,7 @@ def vitro(method: str, path: str, body: dict | None = None):
         raise HTTPException(
             status_code=503,
             detail="The in-vitro datacenter is not connected: dc-vitro does not answer "
-            "(with make up mock=true, the workload is replayed)",
+            "(without make up vitro=true, the workload is replayed)",
         ) from error
 
 

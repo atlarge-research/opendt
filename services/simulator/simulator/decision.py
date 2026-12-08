@@ -270,9 +270,13 @@ class DecisionMaker:
         """How long a submission is kept: for the arrival rate, and for the trend."""
         return max(ARRIVALS_WINDOW, timedelta(minutes=self.policy.history_minutes))
 
-    def completed(self, name: str, submitted: datetime, seconds: float) -> None:
-        """A job that is done: its run time joins its kind's, its submission the arrivals."""
-        self.run_times[kind(name)].append(seconds)
+    def completed(
+        self, name: str, submitted: datetime, seconds: float, complete: bool = True
+    ) -> None:
+        """A job that is done: its submission joins the arrivals; its run time its kind's, unless it failed,
+        which says nothing of how long the kind runs."""
+        if complete:
+            self.run_times[kind(name)].append(seconds)
         self.submitted.setdefault(name, submitted)
 
     def observe(
@@ -388,7 +392,8 @@ class DecisionMaker:
             started = job.get("execution_start_time")
             elapsed = (now - datetime.fromisoformat(started)).total_seconds() if started else 0.0
             times = list(self.run_times[kind(job["job_name"])])
-            jobs.append(here(job, remaining(elapsed, times), job.get("node_name") or ""))
+            # before its pod's node is known, it runs on some worker that takes jobs (None), not a cordoned one
+            jobs.append(here(job, remaining(elapsed, times), job.get("node_name") or None))
         jobs += [here(job, median[kind(job["job_name"])]) for job in waiting]
         width = policy.bin_seconds
         bins = {
@@ -568,7 +573,15 @@ class DecisionMaker:
             tasks, scenario, run_dir, action, day, 60, scheduler, exports=("task",)
         )[0]:
             return None
-        table = pd.read_parquet(next(run_dir.glob("output/now/raw-output/0/seed=0/task.parquet")))
+        export = next(run_dir.glob("output/now/raw-output/0/seed=0/task.parquet"), None)
+        try:
+            table = pd.read_parquet(export) if export else None
+        except (OSError, ValueError):
+            table = None
+        if (
+            table is None
+        ):  # OpenDC ran but exported no tasks: this scenario failed, not the evaluation
+            return None
         last_rows = table.drop_duplicates("task_id", keep="last").set_index("task_id")
         for id, job in enumerate(simulated, 1):
             done = float(

@@ -619,6 +619,11 @@ def test_off_without_the_setting():
     assert SimulatorConfig().decide_seconds is None and SimulatorConfig().decide_url is None
 
 
+def test_no_more_workers_at_once_than_the_scale_api_opens():
+    with pytest.raises(ValueError):
+        DecisionPolicy(max_step_up=17)
+
+
 def test_up_scenarios_open_one_to_max_step_up_workers(tmp_path):
     """up, up+2, up+3, as far as there are workers to open and below max_workers; each in its own folder,
     the ones without a job opened first."""
@@ -814,8 +819,15 @@ def test_what_came_of_an_up_or_a_down():
     assert outcome(record, sent, last)["detail"] == "at least one worker keeps taking jobs"
     broken = [{"node": "cloud1", "action": "uncordon", "error": "connection refused"}]
     assert outcome(record, sent, broken)["outcome"] == "failed"
-    gone = outcome(record, sent, None, "timed out")
-    assert (gone["outcome"], gone["detail"], gone["dry_run"]) == ("failed", "timed out", None)
+    gone = outcome(record, sent, None, "connection refused")
+    assert (gone["outcome"], gone["detail"], gone["dry_run"]) == (
+        "failed",
+        "connection refused",
+        None,
+    )
+    assert (
+        outcome(record, sent, None, "timed out")["outcome"] == "unknown"
+    )  # dc-vitro may still apply it
 
 
 def test_the_whole_reason_is_sent(tmp_path, scale_api):
@@ -827,3 +839,69 @@ def test_the_whole_reason_is_sent(tmp_path, scale_api):
     reason = "down has the fewest workers that meet the goal: " + "same (3 workers) 100%, " * 20
     s._apply({"time": NOW.isoformat(), "recommended": "down", "reason": reason})
     assert got[0]["reason"] == reason and len(reason) > 300
+
+
+def test_a_failed_job_is_no_run_time_but_an_arrival(tmp_path):
+    """A job that failed after 2 s says nothing of how long the kind runs: only the completed ones set the
+    run times the scenarios use; the failed one still arrived."""
+    s = service(tmp_path)
+    s.decision = maker(tmp_path, opendc=False)
+    task = {"id": 7, "submission_time": NOW, "duration": 2000, "cpu_count": 1}
+    task |= {"cpu_capacity": 1000.0, "mem_capacity": 100}
+    for status, name in (
+        ("Failed", "image-batch-f"),
+        ("Complete", "image-batch-c"),
+        (None, "image-batch-n"),
+    ):
+        source = {"job_name": name} | ({"terminal_status": status} if status else {})
+        s._process_workload_message({"message_type": "task", "task": task, "source": source})
+    assert (
+        list(s.decision.run_times["image-batch"]).count(2.0) == 2
+    )  # the completed one and the unknown one
+    assert {"image-batch-f", "image-batch-c", "image-batch-n"} <= set(s.decision.submitted)
+
+
+def test_a_timed_out_decision_is_unknown_not_failed(tmp_path, monkeypatch):
+    """The scale API waits for dc-vitro, which may still change the workers after the simulator stops
+    waiting: a timeout is recorded as unknown, and the simulator waits longer than the API does."""
+    s = service(tmp_path)
+    s.decision, s.decide_url = maker(tmp_path, opendc=False), "http://api/api/scale"
+    waits = []
+
+    def urlopen(request, timeout):
+        waits.append(timeout)
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    s._apply({"time": NOW.isoformat(), "recommended": "up", "reason": "r"})
+    applied = json.loads((tmp_path / "applied.jsonl").read_text())
+    assert (applied["outcome"], applied["detail"]) == ("unknown", "timed out")
+    assert waits[0] > 300  # the API's own wait for dc-vitro
+
+
+def test_a_running_job_without_its_worker_yet_still_takes_one(tmp_path):
+    """The observer may write an active job before its pod's node is known: it runs on some worker that
+    takes jobs, not on a cordoned one, so every scenario has its load."""
+    made = maker(tmp_path, opendc=False)
+    seen = []
+
+    def turnarounds(action, workers, jobs, *_):
+        seen.append([j.worker for j in jobs if j.name == "image-batch-r"])
+        return [1.0]
+
+    made.turnarounds = turnarounds
+    made.observe(
+        state(["cloud0", "cloud1"], running=[job("r", 20, started=10)]), topology("cloud0")
+    )
+    assert seen and all(workers == [None] for workers in seen)
+
+
+def test_a_scenario_without_its_task_export_fails_alone(tmp_path):
+    """OpenDC ran but wrote no task.parquet: that scenario has no turnarounds (None), and the evaluation is
+    recorded as OpenDC failing on a scenario, not lost."""
+    made = maker(tmp_path, opendc=False)
+    made.runner.run_simulation = lambda *_, **__: (True, tmp_path / "nothing")
+    waiting = [job("w", 5)]
+    assert made.turnarounds("same", ["cloud0"], [], NOW, topology("cloud0"), None) == []
+    record = made.observe(state(["cloud0"], waiting=waiting), topology("cloud0"))
+    assert record is not None and record["reason"] == "OpenDC failed on a scenario"

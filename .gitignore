@@ -95,3 +95,8 @@ htmlcov/
 
 # Backup files
 config/*.backup
+
+### OpenDT: a host's own configuration (copied from config/example.yaml) ###
+config/*.yaml
+!config/default.yaml
+!config/example.yaml

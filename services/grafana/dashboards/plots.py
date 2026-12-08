@@ -1,5 +1,6 @@
 """What each plot shows, one definition per plot, from the API's endpoints."""
 
+import os
 import re
 from pathlib import Path
 
@@ -167,8 +168,13 @@ def dashed(panel, name, **props):
     return panel
 
 
-# the adaptation goal (tiles.yaml): a share of the jobs within a time; green from the share, red under it
-GOAL = CONFIG["goal"]
+# the adaptation goal (tiles.yaml, or the run's, which make up sets): a share of the jobs within a time; green from
+# the share, red under it
+GOAL = {
+    key: float(os.getenv(f"OPENDT_GOAL_{key.upper()}") or CONFIG["goal"][key])
+    for key in ("share", "seconds")
+}
+GOAL = {key: int(value) if value.is_integer() else value for key, value in GOAL.items()}
 GOAL_SHARE = {0: "red", GOAL["share"]: "green"}
 GOAL_TIME = {0: "green", GOAL["seconds"]: "red"}
 GOAL_URL = f"{API}/api/goal"
@@ -1040,4 +1046,6 @@ PANELS = {
     **GROUPS,
 }
 for name, info in CONFIG["info"].items():
-    PANELS[name]["description"] = info
+    PANELS[name]["description"] = info.format(
+        share=f"{GOAL['share']:.0%}", seconds=f"{GOAL['seconds']} s"
+    )

@@ -100,7 +100,7 @@ not done yet and not late is not counted: it may still meet the goal. The answer
   share within the goal in the period, over the last `recent` minutes up to its end (`share_recent`), and since the
   start (`share_so_far`); the median and p95 turnaround, the mean wait, and the goal's share, for its line.
 
-For a replayed workload (`make up mock=true`) there are no jobs: `data` is empty and the shares are null.
+For a replayed workload (`make up` without `vitro=true`) there are no jobs: `data` is empty and the shares are null.
 
 ### Worker usage
 

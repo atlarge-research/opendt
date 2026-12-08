@@ -35,6 +35,7 @@ def test_status(api):
         "workers": "–",  # a replayed workload: no in-vitro workers
         "scale_mode": "Dry run",
         "automation": "–",
+        "namespace": "–",  # nor a namespace it is connected to
         "cpu_calibration": "off",
         "calibration_card": "Accuracy",
     }
@@ -239,7 +240,7 @@ def test_status_at_start(api, tmp_path, monkeypatch):
         "WORKLOAD_DIR", str(REPO / "workload" / "SURF")
     )  # its topology: the twin's at start
     status = {"speed_factor": -1, "calibration": False, "servers": "277 SURF-SARA", "hosts": 277}
-    status |= {"workers": "–", "scale_mode": "Dry run", "automation": "–"}
+    status |= {"workers": "–", "scale_mode": "Dry run", "automation": "–", "namespace": "–"}
     status |= {"cpu_calibration": "off", "calibration_card": "Accuracy"}
     status |= {"calibration_factor": 4, "carbon_zone": "NL"}
     status |= {"clock_mode": "simulated", "display_time": None}
@@ -379,6 +380,9 @@ def test_status_has_the_observed_workers(api, run_dir, monkeypatch):
     (run_dir / "vitro" / "observed.jsonl").write_text("".join(json.dumps(s) + "\n" for s in states))
     main.app.state.config.services.dc_vitro.dry_run = False
     assert (main.get_status()["workers"], main.get_status()["scale_mode"]) == ("3 of 4", "Live")
+    # the namespace of the service it is connected to, as the configuration names it
+    main.app.state.config.services.dc_vitro.namespace = "ata-demo"
+    assert main.get_status()["namespace"] == "ata-demo"
 
 
 class Answer:

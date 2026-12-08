@@ -14,9 +14,9 @@ config ?= ./config/default.yaml
 # Usage: make up build=true
 build ?= false
 
-# Datacenter - set to 'true' to replay the workload with dc-mock instead of reading the in-vitro one
-# Usage: make up mock=true
-mock ?= false
+# Datacenter - set to 'true' to read the in-vitro datacenter with dc-vitro instead of replaying the workload
+# Usage: make up config=config/example.yaml vitro=true
+vitro ?= false
 
 # Virtual environment detection
 VENV := .venv
@@ -28,7 +28,7 @@ UV_BIN ?= $(shell command -v uv 2> /dev/null || echo "$(HOME)/.local/bin/uv")
 # Core Commands
 # =============================================================================
 
-## up: Start OpenDT services (use build=true to rebuild images, mock=true for the replayed workload)
+## up: Start OpenDT services (use build=true to rebuild images, vitro=true for the in-vitro datacenter)
 up:
 	@echo ""
 	@echo "Starting OpenDT..."
@@ -37,7 +37,7 @@ up:
 	@# the config first: a config the services would reject leaves the running twin as it is
 	@$(PYTHON) scripts/opendt_cli.py check --config $(config)
 	@$(MAKE) --no-print-directory clean-volumes
-	@$(PYTHON) scripts/opendt_cli.py init --config $(config) $(if $(filter true,$(mock)),--mock)
+	@$(PYTHON) scripts/opendt_cli.py init --config $(config) $(if $(filter true,$(vitro)),--vitro)
 	@RUN_ID=$$(cat .run_id) && \
 	if [ ! -f "data/$$RUN_ID/.env" ]; then \
 		echo "Error: data/$$RUN_ID/.env not found after initialization"; \
@@ -66,7 +66,7 @@ down:
 	if [ -n "$$RUN_ID" ] && [ -f "data/$$RUN_ID/.env" ]; then \
 		set -a && . ./data/$$RUN_ID/.env && set +a && docker compose $$PROFILE_FLAG down; \
 	else \
-		docker compose down; \
+		docker compose --profile mock --profile vitro --profile calibration down; \
 	fi
 	@echo "Done."
 	@echo ""
@@ -81,7 +81,7 @@ clean-volumes:
 	if [ -n "$$RUN_ID" ] && [ -f "data/$$RUN_ID/.env" ]; then \
 		set -a && . ./data/$$RUN_ID/.env && set +a && docker compose $$PROFILE_FLAG down -v 2>/dev/null || true; \
 	else \
-		docker compose down -v 2>/dev/null || true; \
+		docker compose --profile mock --profile vitro --profile calibration down -v 2>/dev/null || true; \
 	fi
 	@docker volume rm opendt-kafka-data 2>/dev/null || true
 	@docker volume rm opendt-grafana-storage 2>/dev/null || true

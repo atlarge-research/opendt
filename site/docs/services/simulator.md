@@ -134,9 +134,9 @@ the Dashboard shows them in its Decision maker row.
 | Setting | Type | Default | Description |
 |---------|------|---------|-------------|
 | simulation_frequency_minutes | int | 15 | Window size (5 in `config/default.yaml`, 60 in the experiments) |
-| cpu_allocation_ratio | float | none | Share of a host's cores its tasks may take; none: all of them. 0.8 in `config/node9.yaml`: a 2-CPU worker whose system pods request ~0.3 CPU fits one 1-CPU job |
-| cpu_profiles | map | none | Cores a job uses for as long as it runs, by the kind of job (how its name starts), simulated in place of the CPU samples it came with; the workload on Kafka keeps the samples. `image-batch: 0.9822` in `config/node9.yaml`: a 1-CPU job at 2400 MHz gets one fragment of 2357.28 MHz. The value is where it starts: with at least 20 jobs of the kind that completed in the last 10 minutes with a CPU measurement (dc-vitro's `cpu_seconds` and `run_seconds`, a job counted once by its uid), every 5 s at most, their total CPU time over their total run time, for the next jobs |
-| decide_seconds | float | none | Seconds between two evaluations of the decision maker; none: off. 30 in `config/node9.yaml` |
+| cpu_allocation_ratio | float | none | Share of a host's cores its tasks may take; none: all of them. 0.8 in `config/example.yaml`: a 2-CPU worker whose system pods request ~0.3 CPU fits one 1-CPU job |
+| cpu_profiles | map | none | Cores a job uses for as long as it runs, by the kind of job (how its name starts), simulated in place of the CPU samples it came with; the workload on Kafka keeps the samples. `image-batch: 0.9822` in `config/example.yaml`: a 1-CPU job at 2400 MHz gets one fragment of 2357.28 MHz. The value is where it starts: with at least 20 jobs of the kind that completed in the last 10 minutes with a CPU measurement (dc-vitro's `cpu_seconds` and `run_seconds`, a job counted once by its uid), every 5 s at most, their total CPU time over their total run time, for the next jobs |
+| decide_seconds | float | none | Seconds between two evaluations of the decision maker; none: off. 30 in `config/example.yaml` |
 | decide_url | string | none | The scale API the decision maker's up and down are sent to, e.g. `http://api:8000/api/scale`; none: it only recommends |
 | decision.goal_seconds, goal_share | float | 120, 0.95 | The adaptation goal: this share of the jobs within this time |
 | decision.plan_share | float | 0.97 | The share a scenario has to reach to count as meeting the goal: a margin; at least goal_share |

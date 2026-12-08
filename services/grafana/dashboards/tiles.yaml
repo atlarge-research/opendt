@@ -16,7 +16,8 @@ ratios:
 
 # The adaptation goal the tiles colour by: green from this share of the jobs within this time [s], red under it. As
 # the simulator's decision policy (simulator.decision.goal_share and goal_seconds) has it by default; the API
-# computes the shares by the configured policy.
+# computes the shares by the configured policy. A run with another goal gets screens of its own (make up builds them
+# into data/<run>/grafana), and the (i) texts name the goal as {share} and {seconds}.
 goal:
   share: 0.95
   seconds: 120
@@ -60,11 +61,11 @@ info:
     the self-calibrator (blue), Manual ones from the operator (orange). The dashed markers on the graphs show the
     same changes, in the same colours.
   goal-now: >-
-    The adaptation goal on the in-vitro datacenter: at least 95% of the jobs have their result within 120 s of their
+    The adaptation goal on the in-vitro datacenter: at least {share} of the jobs have their result within {seconds} of their
     submission, the time they wait for a worker included. The share within it over the last 10 minutes and so far
-    (green when it meets the goal, red when not); the turnaround 95% of the jobs stay within (red from 120 s); the
+    (green when it meets the goal, red when not); the turnaround 95% of the jobs stay within (red from {seconds}); the
     mean wait for a worker; the jobs that missed the goal (a failed job misses it); and the jobs not done yet that
-    are already past 120 s (red while there is one): late, they missed the goal too, and count as missed now.
+    are already past {seconds} (red while there is one): late, they missed the goal too, and count as missed now.
   goal: >-
     The share of the jobs within the goal over the last 10 minutes (green) and since the start (blue), against the
     goal's share (red, dashed). Under the red line, the datacenter has too few workers taking jobs for its load.
@@ -82,7 +83,7 @@ info:
   scenarios: >-
     The scenarios of the latest evaluation, each simulated by OpenDC on the same jobs (running, waiting, forecast):
     its workers, its jobs, and the share of them within the goal. A scenario meets the plan at 97%, a margin over the
-    goal's 95% for what the forecast gets wrong; the one recommended (★) has the fewest workers that meet it.
+    goal's {share} for what the forecast gets wrong; the one recommended (★) has the fewest workers that meet it.
   decision-workers: >-
     The workers taking jobs (green) and those the decision maker recommended (blue, dashed) at each evaluation; the
     load (orange) is the workers the arriving jobs keep busy. A recommendation above the workers taking jobs is an up.

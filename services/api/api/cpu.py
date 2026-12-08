@@ -98,7 +98,7 @@ def jobs(
         if j.get("measured_cpu_s") is not None and j.get("modeled_cpu_s") is not None
     ]
     for job in rows.values():
-        both = job in matched
+        both = job.get("measured_cpu_s") is not None and job.get("modeled_cpu_s") is not None
         job["difference_cpu_s"] = job["modeled_cpu_s"] - job["measured_cpu_s"] if both else None
     measured = sum(j["measured_cpu_s"] for j in matched)
     modeled = sum(j["modeled_cpu_s"] for j in matched)

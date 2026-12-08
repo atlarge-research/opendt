@@ -162,10 +162,11 @@ def scaler(title="Workers"):
     lines = "<p><small>Taking jobs</small><b>{{workers}}</b></p>"
     lines += "<p><small>Automation</small><b>{{automation}}</b></p>"
     lines += '<p><small>Mode</small><b data-mode="{{scale_mode}}">{{scale_mode}}</b></p>'
+    lines += "<p><small>Namespace</small><b>{{namespace}}</b></p>"
     return text(
         f'<div class="lever"><small>{title} <a>✎</a></small>{lines}</div>',
         script("css.js", "warn.js", "scale.js", api=BROWSER_API, style=OPEN),
-        [status("workers", "automation", "scale_mode")],
+        [status("workers", "automation", "scale_mode", "namespace")],
         f'<div class="lever"><small>{title}</small></div>',
         BOX,
     )

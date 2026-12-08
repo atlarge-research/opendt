@@ -102,7 +102,7 @@ services:
     networks:
       - opendt-network
     command: python -m dc_mock.main
-    # Only start for a replayed workload instead of the in-vitro datacenter (make up mock=true)
+    # The datacenter by default: the replayed workload; dc-vitro takes its place with make up vitro=true
     profiles:
       - mock
 
@@ -138,7 +138,7 @@ services:
     networks:
       - opendt-network
     command: python -m dc_vitro.main
-    # The datacenter by default; dc-mock takes its place with make up mock=true
+    # Only start for the in-vitro datacenter instead of the replayed workload (make up vitro=true)
     profiles:
       - vitro
 
@@ -254,7 +254,8 @@ services:
       - "3000:3000"
     volumes:
       - grafana-storage:/var/lib/grafana
-      - ./services/grafana/provisioning:/etc/grafana/provisioning
+      # the run's own screens when its goal is not tiles.yaml's (make up builds them), else these
+      - ${GRAFANA_PROVISIONING:-./services/grafana/provisioning}:/etc/grafana/provisioning
     networks:
       - opendt-network
 

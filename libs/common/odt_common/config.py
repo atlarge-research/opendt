@@ -201,6 +201,7 @@ class DecisionPolicy(Strict):
         description="Workers opened at once at most; each up scenario opens one more "
         "(up, up+2, ...)",
         gt=0,
+        le=16,  # the most the scale API opens at once (its `count`)
     )
     idle_reserve: int = Field(
         default=1,

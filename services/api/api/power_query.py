@@ -60,7 +60,9 @@ def query(
         )
     first = max(simulated.index.min(), measured.index.min())
     last = min(simulated.index.max(), measured.index.max())
-    if first <= last:
+    # nothing measured from the start on: max and min would keep the simulated bounds alone
+    both = not measured.empty and first <= last
+    if both:
         grid = pd.date_range(first, last, freq=f"{interval_seconds}s")
         actual = on_grid(measured, grid).to_numpy()
     else:
@@ -70,7 +72,7 @@ def query(
         actual = float("nan")
     aligned = pd.DataFrame(
         {"simulated_power": on_grid(simulated, grid).to_numpy(), "actual_power": actual}, index=grid
-    ).dropna(subset=["simulated_power"] if first > last else None)
+    ).dropna(subset=None if both else ["simulated_power"])
     data = [
         PowerDataPoint(
             timestamp=t.to_pydatetime(),

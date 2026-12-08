@@ -22,6 +22,7 @@ OUTCOMES = {
     "refused": "Refused",
     "unchanged": "Unchanged",
     "failed": "Failed",
+    "unknown": "Unknown (timed out)",
 }
 HISTORY_COLUMNS = [
     "timestamp",

@@ -44,3 +44,17 @@ def test_without_measured_power_the_twins_power_stands_alone(tmp_path):
     ]
     points = pd.DataFrame([point.model_dump() for point in response.data])
     assert twin.accuracy(run, points).empty  # and there is nothing to compare it with
+
+
+def test_from_a_start_after_the_measured_power_the_twins_power_stands_alone(tmp_path):
+    """From a start past the measured trace (an in-vitro run, asked from a time of its own), nothing is
+    measured there: the twin's power alone, not nothing."""
+    from datetime import UTC, datetime
+
+    run, workload = run_and_workload(tmp_path, "2026-11-27 21:23")
+    start = datetime(2026, 11, 27, 21, 25, tzinfo=UTC)
+    response = power_query.query(run, workload, 300, start)
+    assert [(p.simulated_power, p.actual_power) for p in response.data] == [
+        (650, None),
+        (700, None),
+    ]

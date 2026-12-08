@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from kafka import TopicPartition
+from kafka import ConsumerRebalanceListener, TopicPartition
 from odt_common import ResultCache, TaskAccumulator, load_config_from_env
 from odt_common.config import SCHEDULER, DecisionPolicy, DynamicConfigEvent
 from odt_common.models import Fragment, Task, Topology, TopologySnapshot
@@ -28,6 +28,8 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 REASON_MOST = 2000  # the characters of a reason the scale API takes
+# longer than the scale API waits for dc-vitro (300 s), so the simulator hears what it did
+SCALE_TIMEOUT = 330
 
 
 def saved_windows(directory: Path, latest: datetime | None) -> tuple[int, datetime | None]:
@@ -60,7 +62,9 @@ def profiled(task: Task, cores: float) -> Task:
 
 def failure(error: Exception) -> str:
     """Why a request to the scale API failed: the API's own detail when it answered one (e.g., kubectl's
-    error), else the error."""
+    error), "timed out" when it did not answer in time, else the error."""
+    if isinstance(error, TimeoutError) or isinstance(getattr(error, "reason", None), TimeoutError):
+        return "timed out"
     if isinstance(error, urllib.error.HTTPError):
         try:
             return str(json.loads(error.read())["detail"])[:300]
@@ -83,7 +87,9 @@ def outcome(
         "request_id": sent["request_id"],
     }
     if made is None:
-        return applied | {"outcome": "failed", "nodes": [], "detail": error, "dry_run": None}
+        # timed out: dc-vitro may still change the workers
+        result = "unknown" if error == "timed out" else "failed"
+        return applied | {"outcome": result, "nodes": [], "detail": error, "dry_run": None}
     nodes = [d["node"] for d in made if d.get("node")]
     errors = [d["error"] for d in made if d.get("error")]
     refused = next((d["refused"] for d in made if d.get("refused")), None)
@@ -100,6 +106,24 @@ def outcome(
         result, detail = "unchanged", next((d.get("reason") for d in made if d.get("reason")), None)
     dry_run = any(d.get("dry_run") for d in made) if made else None
     return applied | {"outcome": result, "nodes": nodes, "detail": detail, "dry_run": dry_run}
+
+
+class Resume(ConsumerRebalanceListener):
+    """On a restart, the workload topic again from its start: the tasks before the group's committed offsets
+    are those the earlier windows simulated, and each window simulates all tasks from the trace's start."""
+
+    def __init__(self, service: "SimulationService"):
+        self.service = service
+
+    def on_partitions_revoked(self, revoked):
+        pass
+
+    def on_partitions_assigned(self, assigned):
+        s = self.service
+        for partition in assigned:
+            if partition.topic == s.workload_topic and partition not in s.replay_until:
+                s.replay_until[partition] = s.consumer.committed(partition) or 0
+                s.consumer.seek_to_beginning(partition)
 
 
 class SimulationService:
@@ -156,7 +180,10 @@ class SimulationService:
         logger.info("Initialized result processor")
 
         topics = [workload_topic] + ([status_topic] if decide_seconds and status_topic else [])
-        self.consumer = get_kafka_consumer(topics=topics, group_id=consumer_group)
+        # a decision waits up to SCALE_TIMEOUT for the scale API: longer than Kafka's default 300 s between polls
+        self.consumer = get_kafka_consumer(
+            topics=[], group_id=consumer_group, max_poll_interval_ms=(SCALE_TIMEOUT + 60) * 1000
+        )
         # the topology and the changes from the control panel (the simulated topology, the
         # scheduler) apart, all of them from the start, read before each window: behind the workload
         # of a fast replay, which runs far ahead of the simulator, a change waited minutes; and a
@@ -200,6 +227,10 @@ class SimulationService:
         )
         self.task_accumulator.last_simulation_time = last_window
         self.resuming = last_window is not None
+        self.replay_until: dict[
+            TopicPartition, int
+        ] = {}  # per partition, the offsets read before a restart
+        self.consumer.subscribe(topics, listener=Resume(self) if self.resuming else None)
 
         self.result_cache = ResultCache()
 
@@ -286,16 +317,15 @@ class SimulationService:
         """A task joins the accumulated ones; a heartbeat may start a window of operation."""
         message_type = message_data.get("message_type")
         if message_type == "task":
-            task = Task(**message_data["task"])
-            # only the simulation takes the profile: the workload on Kafka keeps what was measured
-            name = (message_data.get("source") or {}).get("job_name") or ""
-            kind = next((kind for kind in self.cpu_profiles if name.startswith(f"{kind}-")), None)
-            if kind and task.cpu_count:
-                task = profiled(task, self.cpu_profiles[kind])
+            task, name, kind = self._task(message_data)
             if kind:
                 self._measured(kind, task.id, message_data["source"])
             if self.decision and name:  # a job that is done: its run time, for the decision maker
-                self.decision.completed(name, task.submission_time, task.duration / 1000)
+                complete = (message_data.get("source") or {}).get("terminal_status") in (
+                    None,
+                    "Complete",
+                )
+                self.decision.completed(name, task.submission_time, task.duration / 1000, complete)
             logger.debug(f"Received task {task.id} at {task.submission_time}")
             self.task_accumulator.add_task(task)
         elif message_type == "heartbeat":
@@ -308,6 +338,16 @@ class SimulationService:
                 self._run_simulation(heartbeat_time)
         else:
             logger.warning(f"Unknown message_type: {message_type}")
+
+    def _task(self, message_data: dict[str, Any]) -> tuple[Task, str, str | None]:
+        """A task of dc.workload, its job's name, and its kind with a CPU profile; only the simulation takes the
+        profile: the workload on Kafka keeps what was measured."""
+        task = Task(**message_data["task"])
+        name = (message_data.get("source") or {}).get("job_name") or ""
+        kind = next((kind for kind in self.cpu_profiles if name.startswith(f"{kind}-")), None)
+        if kind and task.cpu_count:
+            task = profiled(task, self.cpu_profiles[kind])
+        return task, name, kind
 
     def _measured(self, kind: str, task_id: int, source: dict[str, Any]) -> None:
         """A completed job of a kind with a profile: listed with its CPU measurement (dc-vitro's, cpu.py) against
@@ -359,7 +399,7 @@ class SimulationService:
         request.add_header("Content-Type", "application/json")
         try:
             # the in-vitro datacenter reads the cluster, changes the worker and reads it again
-            with urllib.request.urlopen(request, timeout=120) as response:
+            with urllib.request.urlopen(request, timeout=SCALE_TIMEOUT) as response:
                 made = json.loads(response.read())["data"]
         except (OSError, ValueError, KeyError) as error:
             logger.warning(f"The {action} was not applied: {error}")
@@ -402,7 +442,14 @@ class SimulationService:
         value = message.value
 
         try:
-            if topic == self.workload_topic:
+            replayed = topic == self.workload_topic and message.offset < self.replay_until.get(
+                TopicPartition(topic, message.partition), 0
+            )
+            if replayed:
+                # read before a restart: only its task, which the earlier windows simulated, comes back
+                if value.get("message_type") == "task":
+                    self.task_accumulator.add_task(self._task(value)[0])
+            elif topic == self.workload_topic:
                 self._process_workload_message(value)
             elif topic == self.status_topic:
                 self._process_status_message(value)
