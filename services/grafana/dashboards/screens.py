@@ -13,8 +13,9 @@ from form import (
     ZONE,
     brand,
     group,
+    scaler,
 )
-from layout import all_of, auto, custom, dashboard, grid, picked, query, row, when
+from layout import all_of, any_of, auto, custom, dashboard, grid, picked, query, row, when
 from panels import PERIODS, status
 from plots import (
     BOXES,
@@ -39,26 +40,37 @@ def screen(uid, title, placed, rows=(), panels=None, variables=(), plots=(), per
     first = row(
         "",
         grid([(name, x, y, w, h) for name, _, x, y, w, h in placed]),
-        shown=when("twin", "notEquals", ""),
+        shown=any_of(when("twin", "notEquals", ""), when("clock_mode", "equals", "observed")),
     )
     panels = {name: panel for name, panel, *_ in placed} | STARTING | (panels or {})
-    return dashboard(uid, title, panels, [STARTUP, first, *rows], [TWIN, *variables])
+    startup = row(
+        "",
+        START_LAYOUT,
+        shown=all_of(when("twin", "equals", ""), when("clock_mode", "notEquals", "observed")),
+    )
+    return dashboard(uid, title, panels, [startup, first, *rows], [TWIN, CLOCK_MODE, *variables])
 
 
 # while the twin starts, a row above all: gone once its first window is complete
-STARTUP = row("", grid([("start", 0, 0, 24, 28)]), shown=when("twin", "equals", ""))
+START_LAYOUT = grid([("start", 0, 0, 24, 28)])
+STARTUP = row("", START_LAYOUT, shown=when("twin", "equals", ""))
 # the twin's time, empty until its first window is complete (or while the API does not answer)
 TWIN = query("twin", status("twin_time"))
+CLOCK_MODE = query("clock_mode", status("clock_mode"))
 # the top of every screen: the view, then the levers by category
 BAR = 4
 LEVERS = {
     "lever-datacenter": group(
         "Datacenter",
         [("Hosts", [HOSTS]), ("Scheduler", [SCHEDULER])],
-        link=("Infrastructure →", "/d/opendt-topology?kiosk"),
+        link=("Infrastructure →", "opendt-topology"),
     ),
+    # the in-vitro datacenter itself: a worker cordoned or uncordoned, one at a time
+    "lever-workers": scaler(),
     "lever-grid": group("Grid", [("CO₂ zone", [ZONE])]),
-    "lever-twin": group("Twin", [("Speed", [SPEED]), ("Calibration", [CALIBRATION])]),
+    "lever-twin": group(
+        "Twin", [("Speed", [SPEED]), ("Calibration", [CALIBRATION])], power=["Calibration"]
+    ),
     "lever-calibrator": group(
         "Self-calibrator",
         [
@@ -71,6 +83,7 @@ LEVERS = {
         "<var>P</var><sub>idle</sub>)(2<var>u</var> − <var>u</var><sup><var>r</var></sup>)</small>",
         # of the calibrator, and its memory: in the config, not on screen, so a laptop does not run out
         shown=[("Parallel runs", "parallel_simulations")],
+        power=True,
     ),
 }
 
@@ -90,7 +103,23 @@ def top(uid, plots=(), period=True):
 
 
 # the rows a fresh screen shows; ☰ Plots shows the others
-SHOWN = ("Performance", "Twin accuracy")
+SHOWN = (
+    "Datacenter, observed",
+    "Worker usage",
+    "Decision maker",
+    "Decision maker's recommendations",
+    "Performance",
+    "Twin accuracy",
+    "CPU calibration",
+)
+# the calibration a twin shows: of the power draw (Twin accuracy) on a replayed workload, of the jobs' CPU profile
+# on the in-vitro datacenter, which has no power draw to compare; the API tells which (cpu_calibration)
+CPU_ON = query("cpu", status("cpu_calibration"))
+CARD = query("calibration_card", status("calibration_card"))
+CALIBRATED = {
+    "Twin accuracy": when("cpu", "notEquals", "on"),
+    "CPU calibration": when("cpu", "equals", "on"),
+}
 
 
 def listed(title):
@@ -114,13 +143,19 @@ detailed = screen(
         *[(name, GROUPS[name], *place) for name, *place in side_by_side(list(GROUPS), 8, 0, 16, 6)],
     ],
     rows=[
-        # a row shows while one of its plots is not hidden
-        row(title, auto([(key, picked(key)) for key in plots], len(plots)), shown=picked(*plots))
+        # a row shows while one of its plots is not hidden; a calibration's, on the twins that have it
+        row(
+            title,
+            auto([(key, picked(key)) for key in plots], len(plots)),
+            shown=CALIBRATED.get(title, picked(*plots)),
+        )
         for title, plots in ROWS.items()
     ],
     panels={key: plot for plots in ROWS.values() for key, plot in plots.items()},
     plots=ROW_PLOTS,
     variables=[
+        CPU_ON,
+        CARD,
         custom("period", "Interval", PERIODS, current="day"),
         # the hidden plots; "none", so the list is never empty
         custom(

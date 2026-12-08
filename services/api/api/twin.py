@@ -13,6 +13,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from odt_common.odc_runner import scheduler_of
 
 from api.hosts import summary
 
@@ -33,9 +34,22 @@ CARBON_TRACES = {
 # the settings whose changes are decisions, as the markers name them
 CHANGES = {
     "servers": "Hosts",
-    "calibration_factor": "r",
+    "calibration_factor": "Power model r",
     "carbon_zone": "CO₂ zone",
     "scheduler": "Scheduler",
+}
+# who makes each decision: r is the self-calibrator's, the rest the operator's, from the control panel
+AUTOMATIC, MANUAL = "Automatic", "Manual"
+# the grid of each CO2 zone, as a reader knows it
+ZONES = {"NL": "Netherlands", "PL": "Poland", "DE": "Germany", "RO": "Romania"}
+# what each of OpenDC's placement schedulers prefers, for a new job
+PLACEMENT = {
+    "Mem": "most free memory first",
+    "CoreMem": "most free memory per core first",
+    "ActiveServers": "busiest hosts first, packing jobs",
+    "ActiveServersInv": "least busy hosts first, spreading jobs",
+    "ProvisionedCores": "by cores already provisioned",
+    "Random": "a random host",
 }
 PERIODS = {"minute": "min", "hour": "h", "day": "D", "week": "W-MON", "month": "MS", "year": "YS"}
 LOCK = threading.Lock()  # the panels of a dashboard ask at once; a new window is computed once
@@ -50,19 +64,30 @@ DONE: dict[
 
 
 def windows(run_dir: Path) -> list[Path]:
-    """The complete windows, in order; only the newer ones are looked for (a run has thousands)."""
+    """The complete windows by simulated time, including runs whose window numbers restarted."""
     folder = run_dir / "simulator" / "opendc"
     known = DONE.get(folder, frozenset())
     names = os.listdir(folder) if folder.exists() else []
-    new = {folder / n for n in names if n.startswith("run_")} - known
-    if done := {w for w in new if (w / "metadata.json").exists()}:
+    new = {
+        folder / n for n in names if n.startswith("run_") and n.removeprefix("run_").isdigit()
+    } - known
+    done = set()
+    for window in new:
+        try:
+            end_time(window)
+        except (OSError, ValueError, KeyError):
+            continue  # the simulator may still be writing metadata
+        done.add(window)
+    if done:
         known = DONE[folder] = known | done
-    return sorted(known, key=lambda w: int(w.name.split("_")[1]))
+    return sorted(known, key=lambda w: (end_time(w), int(w.name.removeprefix("run_"))))
 
 
 @cache  # a complete window never changes
 def end_time(window: Path) -> pd.Timestamp:
-    return pd.Timestamp(json.loads((window / "metadata.json").read_text())["simulated_time"])
+    return pd.to_datetime(
+        json.loads((window / "metadata.json").read_text())["simulated_time"], utc=True
+    )
 
 
 def slices(run_dir: Path):
@@ -80,14 +105,16 @@ def topology(window: Path) -> dict:
 
 
 def setup(topology: dict) -> dict:
-    """Servers, power-model exponent r, and carbon zone of a topology."""
+    """Servers, power-model exponent r, and carbon zone of a topology; no zone without a power source,
+    as for the topology dc-vitro builds from an in-vitro datacenter."""
     cluster = topology["clusters"][0]
     hosts = cluster["hosts"]
+    source = cluster.get("powerSource")
     return {
         "servers": " + ".join(summary(host) for host in hosts),
         "hosts": hosts[0]["count"],  # of the first group, the control panel's Hosts
         "calibration_factor": hosts[0]["cpuPowerModel"]["calibrationFactor"],
-        "carbon_zone": zone(cluster["powerSource"]["carbonTracePath"]),
+        "carbon_zone": zone(source["carbonTracePath"]) if source else None,
     }
 
 
@@ -95,8 +122,7 @@ def setup(topology: dict) -> dict:
 def settings(window: Path) -> dict:
     """The setup and the scheduler the window ran with."""
     experiment = json.loads((window / "input" / "experiment.json").read_text())
-    policies = experiment.get("allocationPolicies", [])  # none: OpenDC's default, Mem
-    return setup(topology(window)) | {"scheduler": policies[0]["policyName"] if policies else "Mem"}
+    return setup(topology(window)) | {"scheduler": scheduler_of(experiment)}
 
 
 def zone(path: str) -> str:
@@ -231,32 +257,196 @@ def jobs(run_dir: Path) -> pd.DataFrame:
     return left.sort_values("time_left_h", ascending=False)
 
 
-def shown(value) -> str:
-    return f"{value:,}" if isinstance(value, int) else str(value)
+@cache
+def host_count(window: Path) -> int:
+    """All the hosts the window ran, of every group."""
+    return sum(host["count"] for host in topology(window)["clusters"][0]["hosts"])
+
+
+def fit(
+    run_dir: Path, old: float, new: float, by: pd.Timestamp
+) -> tuple[float | None, float | None]:
+    """The power error [%] (MAPE) of the old and the new r, from the last sweep of the calibrator that published the
+    new r by the twin's time `by`; None where the calibrator did not record it (e.g., the old r is not on its grid)."""
+    folder = run_dir / "calibrator"
+    path = folder / "agg_results.parquet"
+    if not path.exists():
+        return None, None
+    sweeps = pd.read_parquet(path)
+    published = sweeps[
+        sweeps["topology_changed"]
+        & (sweeps["best_value"].round(2) == round(new, 2))
+        & (sweeps["timestamp"] <= by)
+    ]
+    if published.empty:
+        return None, None
+    sweep = published.iloc[-1]
+    metadata = folder / "opendc" / f"run_{int(sweep['run_number'])}" / "metadata.json"
+    errors = json.loads(metadata.read_text())["mape_values"] if metadata.exists() else {}
+    before = errors.get(f"{old:.2f}")
+    known = before is not None and np.isfinite(before)
+    return (before if known else None), float(sweep["best_mape"])
+
+
+def grid(zone: str | None) -> str:
+    """A CO2 zone by its country, e.g., Romania (RO); another one (an older run's trace) by its name."""
+    return f"{ZONES[zone]} ({zone})" if zone in ZONES else str(zone or "none")
+
+
+def described(run_dir: Path, key: str, old, new, by: pd.Timestamp, hosts: tuple[int, int]) -> str:
+    """A decision as a person reads it: what changed, from what to what, and how much or why."""
+    name = CHANGES[key]
+    if key == "servers":
+        before, after = hosts
+        text = f"{name}: {old} → {new}"
+        return text + (
+            f" ({(after - before) / before:+.0%} hosts)" if before and before != after else ""
+        )
+    if key == "calibration_factor":
+        text = (
+            f"{name}: {old:.1f} → {new:.1f}, the self-calibrator's best fit to the measured power"
+        )
+        error_before, error_after = fit(run_dir, old, new, by)
+        if error_after is None:
+            return text
+        if error_before is None:
+            return text + f" (power error {error_after:.1f}%)"
+        return text + f" (power error {error_before:.1f}% → {error_after:.1f}%)"
+    if key == "carbon_zone":
+        return f"{name}: {grid(old)} → {grid(new)}, the workload runs on another grid"
+    placement = f", {PLACEMENT[new]}" if new in PLACEMENT else ""
+    return f"{name}: {old} → {new}{placement}"
+
+
+EVENT_COLUMNS = ["time", "kind", "text", "by"]
 
 
 def events(run_dir: Path) -> pd.DataFrame:
-    """Topology changes, at the end of the last window before them (from there on, the twin runs the new one), and
-    who made them: r is the calibrator's (automatic), the rest the operator's, from the control panel (manual)."""
+    """Topology changes, at the end of the last window before them (from there on, the twin runs the new one), what
+    they are (`kind`, the setting), as a person reads them, and who made them: r is the calibrator's (automatic),
+    the rest the operator's, from the control panel (manual). With an in-vitro datacenter, its hosts are the
+    workers dc-vitro observes: a change of them is no decision (the scale decisions are), so it is none."""
+    keys = [key for key in CHANGES if key != "servers" or not (run_dir / "vitro").is_dir()]
     rows = []
     for before, after in pairwise(windows(run_dir)):
         old, new = settings(before), settings(after)
-        for key, name in CHANGES.items():
+        hosts = (host_count(before), host_count(after))
+        for key in keys:
             if old[key] != new[key]:
-                by = "Automatic" if key == "calibration_factor" else "Manual"
                 rows.append(
                     {
                         "time": end_time(before),
-                        "text": f"{name} {shown(old[key])} to {shown(new[key])}",
-                        "by": by,
+                        "kind": key,
+                        "text": described(run_dir, key, old[key], new[key], end_time(after), hosts),
+                        "by": AUTOMATIC if key == "calibration_factor" else MANUAL,
                     }
                 )
-    return pd.DataFrame(rows, columns=["time", "text", "by"])
+    return pd.DataFrame(rows, columns=EVENT_COLUMNS)
+
+
+def scaled(run_dir: Path) -> pd.DataFrame:
+    """The scale decisions on the in-vitro datacenter (dc-vitro's vitro/decisions.jsonl), at the time they were
+    made, by whom: a decider's (Automatic) or the operator's (Manual). A worker cordoned or uncordoned, why that
+    worker, and why to scale; a dry run's only logged, not executed; a change kubectl failed, with its error, or
+    that did not hold when read again. A decision that changed nothing is none."""
+    path = run_dir / "vitro" / "decisions.jsonl"
+    lines = path.read_text().splitlines() if path.exists() else []
+    rows = [
+        {
+            "time": pd.Timestamp(decision["time"]),
+            "kind": decision["action"],
+            "text": described_scale(decision),
+            "by": decision.get("by") if decision.get("by") in (AUTOMATIC, MANUAL) else MANUAL,
+        }
+        for decision in map(record, lines)
+        if decision and (decision.get("node") or decision.get("error"))
+    ]
+    return pd.DataFrame(rows, columns=EVENT_COLUMNS)
+
+
+def described_scale(decision: dict) -> str:
+    """A scale decision as a person reads it: what, on which worker and why it, why to scale, and who decided,
+    e.g., Workers: cordon cloud1, idle; queue empty for 10 min (queue-policy, dry run, only logged)."""
+    node = f" {decision['node']}" if decision.get("node") else ""
+    text = f"Workers: {decision['action']}{node}, {decision['reason']}"
+    if decision.get("cause"):
+        text += f"; {decision['cause']}"
+    if decision.get("error"):
+        text += f"; failed: {decision['error']}"
+    elif decision.get("confirmed") is False:
+        text += f"; not confirmed, the node is not {decision['action']}ed"
+    notes = [decision["decider"]] if decision.get("decider") else []
+    if decision.get("dry_run") and not decision.get("error"):
+        notes.append("dry run, only logged")
+    return text + (f" ({', '.join(notes)})" if notes else "")
+
+
+def automation(run_dir: Path) -> str:
+    """Whether automated decisions apply, as dc-vitro last saved it (vitro/automation.json): On, with its in-process
+    decider if any; Paused; Held until (after a manual change); Cooling until (after any change); – without the
+    in-vitro datacenter."""
+    path = run_dir / "vitro" / "automation.json"
+    status = record(path.read_text()) if path.exists() else None
+    if not status:
+        return "–"
+    if not status.get("enabled"):
+        return "Paused"
+    for key, name in (("held_until", "Held"), ("cooling_until", "Cooling")):
+        until = status.get(key) and pd.Timestamp(status[key])
+        if until and until > pd.Timestamp.now(
+            tz="UTC"
+        ):  # saved at the change: it may have passed since
+            return f"{name} until {until:%H:%M:%S}"
+    return f"On ({status['decider']})" if status.get("decider") else "On"
+
+
+def record(line: str | bytes) -> dict | None:
+    """A line of a JSONL file as a record; None for one that is not (e.g., still being written), so that one
+    line never breaks the panels that read the file."""
+    try:
+        found = json.loads(line)
+    except ValueError:
+        return None
+    return found if isinstance(found, dict) else None
+
+
+def decisions(run_dir: Path) -> pd.DataFrame:
+    """Every decision, in time: the twin's topology changes and the scale decisions on the datacenter."""
+    found = [table for table in (events(run_dir), scaled(run_dir)) if not table.empty]
+    if not found:
+        return pd.DataFrame(columns=EVENT_COLUMNS)
+    return pd.concat(found, ignore_index=True).sort_values("time", kind="stable")
+
+
+def last_observed(run_dir: Path) -> dict | None:
+    """The latest cluster state dc-vitro observed (its counts, vitro/observed.jsonl); None for a replayed workload,
+    or before the first one."""
+    path = run_dir / "vitro" / "observed.jsonl"
+    if not path.exists() or not path.stat().st_size:
+        return None
+    with path.open("rb") as file:  # the end only: the file grows with every cluster state
+        file.seek(max(0, path.stat().st_size - 4096))
+        lines = file.read().splitlines()
+    # the last whole record: the last line may still be being written, the first one cut by the seek
+    return next(filter(None, map(record, reversed(lines))), None)
+
+
+def workers(run_dir: Path) -> str:
+    """The in-vitro datacenter's workers that take jobs, of all, as dc-vitro last observed them, e.g. 3 of 4; – for
+    a replayed workload, or before the first cluster state."""
+    last = last_observed(run_dir)
+    if last is None:
+        return "–"
+    taking, everyone = last.get("workers_taking_jobs"), last.get("workers")
+    return "–" if taking is None or everyone is None else f"{taking} of {everyone}"
 
 
 def accuracy(run_dir: Path, power: pd.DataFrame, minutes: int = 60) -> pd.DataFrame:
     """Per period of `minutes`: the MAPE [%] of OpenDT's power vs. the measured power, the mean error [kW] (above 0,
     OpenDT predicts more), the error [%] of the energy so far, and the r the twin ran with by then."""
+    # no measured power to compare with, as for an in-vitro datacenter
+    if power.empty or power["actual_power"].isna().all():
+        return pd.DataFrame(columns=["timestamp", "mape", "error_kw", "energy_error_pct", "r"])
     period = f"{minutes}min"
     by_period = power["timestamp"].dt.floor(period)
     error = power["simulated_power"] - power["actual_power"]

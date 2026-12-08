@@ -102,6 +102,45 @@ services:
     networks:
       - opendt-network
     command: python -m dc_mock.main
+    # The datacenter by default: the replayed workload; dc-vitro takes its place with make up vitro=true
+    profiles:
+      - mock
+
+  dc-vitro:
+    build:
+      context: .
+      dockerfile: services/dc-vitro/Dockerfile
+    container_name: ${COMPOSE_PROJECT_NAME:-opendt}-dc-vitro
+    # the ssh key of the host's user is readable only by its owner and by root
+    user: root
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      CONFIG_FILE: /app/config.yaml
+      PYTHONUNBUFFERED: 1
+      RUN_ID: ${RUN_ID}
+      DATA_DIR: /app/data
+    volumes:
+      # Mount source code for hot reload
+      - ./services/dc-vitro:/app/services/dc-vitro
+      - ./libs/common:/app/libs/common
+      # Mount configuration file
+      - ${CONFIG_PATH:-./config/default.yaml}:/app/config.yaml:ro
+      # Mount data directory for the export of a run (make export-vitro)
+      - ./data:/app/data
+      # The ssh key and known_hosts that services.dc-vitro.ssh of the configuration uses
+      - ${DC_VITRO_SSH_DIR:-~/.ssh}:/ssh:ro
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      # takes the topology dc-vitro builds from the datacenter's workers
+      api:
+        condition: service_started
+    networks:
+      - opendt-network
+    command: python -m dc_vitro.main
+    # Only start for the in-vitro datacenter instead of the replayed workload (make up vitro=true)
+    profiles:
+      - vitro
 
   simulator:
     build:
@@ -215,7 +254,8 @@ services:
       - "3000:3000"
     volumes:
       - grafana-storage:/var/lib/grafana
-      - ./services/grafana/provisioning:/etc/grafana/provisioning
+      # the run's own screens when its goal is not tiles.yaml's (make up builds them), else these
+      - ${GRAFANA_PROVISIONING:-./services/grafana/provisioning}:/etc/grafana/provisioning
     networks:
       - opendt-network
 

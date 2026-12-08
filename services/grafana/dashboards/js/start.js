@@ -22,8 +22,8 @@ if (step >= state.step) {
   screen.firstChild.innerHTML = context.element.innerHTML;
 }
 state.done ??= setInterval(() => {
-  // the twin's time came after the panel had rendered, and hid its row: the twin runs, and the screen goes
-  if (context.grafana.replaceVariables('$twin')) {
+  // The replay has a first window, or this dashboard can show the live datacenter before a window is ready.
+  if (context.grafana.replaceVariables('$twin') || context.grafana.replaceVariables('$clock_mode') === 'observed') {
     clearInterval(state.done);
     clearInterval(state.ready);
     delete window.opendtStart;

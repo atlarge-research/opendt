@@ -1,4 +1,4 @@
-.PHONY: up down clean-volumes help test setup clean-env lint
+.PHONY: up down clean-volumes export-vitro help test setup clean-env lint
 
 # Default target
 .DEFAULT_GOAL := help
@@ -14,6 +14,10 @@ config ?= ./config/default.yaml
 # Usage: make up build=true
 build ?= false
 
+# Datacenter - set to 'true' to read the in-vitro datacenter with dc-vitro instead of replaying the workload
+# Usage: make up config=config/example.yaml vitro=true
+vitro ?= false
+
 # Virtual environment detection
 VENV := .venv
 PYTHON := $(VENV)/bin/python
@@ -24,7 +28,7 @@ UV_BIN ?= $(shell command -v uv 2> /dev/null || echo "$(HOME)/.local/bin/uv")
 # Core Commands
 # =============================================================================
 
-## up: Start OpenDT services (use build=true to rebuild images)
+## up: Start OpenDT services (use build=true to rebuild images, vitro=true for the in-vitro datacenter)
 up:
 	@echo ""
 	@echo "Starting OpenDT..."
@@ -33,7 +37,7 @@ up:
 	@# the config first: a config the services would reject leaves the running twin as it is
 	@$(PYTHON) scripts/opendt_cli.py check --config $(config)
 	@$(MAKE) --no-print-directory clean-volumes
-	@$(PYTHON) scripts/opendt_cli.py init --config $(config)
+	@$(PYTHON) scripts/opendt_cli.py init --config $(config) $(if $(filter true,$(vitro)),--vitro)
 	@RUN_ID=$$(cat .run_id) && \
 	if [ ! -f "data/$$RUN_ID/.env" ]; then \
 		echo "Error: data/$$RUN_ID/.env not found after initialization"; \
@@ -62,10 +66,14 @@ down:
 	if [ -n "$$RUN_ID" ] && [ -f "data/$$RUN_ID/.env" ]; then \
 		set -a && . ./data/$$RUN_ID/.env && set +a && docker compose $$PROFILE_FLAG down; \
 	else \
-		docker compose down; \
+		docker compose --profile mock --profile vitro --profile calibration down; \
 	fi
 	@echo "Done."
 	@echo ""
+
+## export-vitro: Write what dc-vitro collected on Kafka to data/<run id>/vitro/, a JSONL file per topic
+export-vitro:
+	@RUN_ID=$$(cat .run_id) && set -a && . ./data/$$RUN_ID/.env && set +a && docker compose $$PROFILE_FLAG exec dc-vitro python -m dc_vitro.export
 
 ## clean-volumes: Stop containers and delete all persistent volumes
 clean-volumes:
@@ -73,7 +81,7 @@ clean-volumes:
 	if [ -n "$$RUN_ID" ] && [ -f "data/$$RUN_ID/.env" ]; then \
 		set -a && . ./data/$$RUN_ID/.env && set +a && docker compose $$PROFILE_FLAG down -v 2>/dev/null || true; \
 	else \
-		docker compose down -v 2>/dev/null || true; \
+		docker compose --profile mock --profile vitro --profile calibration down -v 2>/dev/null || true; \
 	fi
 	@docker volume rm opendt-kafka-data 2>/dev/null || true
 	@docker volume rm opendt-grafana-storage 2>/dev/null || true
@@ -105,7 +113,7 @@ setup:
 test:
 	@if [ ! -f "$(PYTEST)" ]; then $(MAKE) setup; fi
 	@# each suite from its own folder, as their packages would clash in one session
-	@for dir in libs/common services/api services/dc-mock services/simulator services/calibrator services/grafana; do \
+	@for dir in libs/common services/api services/dc-mock services/dc-vitro services/simulator services/calibrator services/grafana; do \
 		echo ""; echo "Testing $$dir..."; \
 		(cd $$dir && ../../$(PYTHON) -m pytest tests -q) || exit 1; \
 	done

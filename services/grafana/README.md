@@ -13,8 +13,17 @@ screen, the time window, the decisions markers, and the interval of the totals);
 shown). The view changes at once; the levers, after Apply. The screens always run in Grafana's kiosk mode (no menus,
 no bars), and start on Day.
 
+On a live datacenter, **Week**, **Day**, and **6 h** show the last seven days, 24 hours, or six hours in UTC.
+Time-series panels share that range, including the observed jobs and workers. A replay follows its simulated clock.
+Dates specified in the URL or selected by zooming stay fixed until you choose a time preset.
+
 - **OpenDT, dashboard** (the home page): the decisions and four groups of the twin's numbers now (power, jobs and
-  hosts, sustainability, accuracy); then a row each for performance, utilization, sustainability (per interval), and
+  hosts, sustainability, accuracy); then a row each for the in-vitro datacenter as observed (the adaptation goal: the
+  share of jobs within it, recent and so far, each job's turnaround against it, the late jobs not done yet, and the
+  jobs and workers), the worker usage (busy and idle workers, the usage over time, and each worker), the decision
+  maker (its latest evaluation and its scenarios, the workers recommended, and each scenario's share within the goal
+  over time), the decision maker's recommendations (every up and down, a run of the same one as one line, with what
+  came of it and its whole reason, the whole width), performance, utilization, sustainability (per interval), and
   twin accuracy; the first panel of each row is its Overview. The ☰ Plots button picks the plots to show. Markers on
   every graph show the decisions (changes of hosts, r, CO₂ zone, and scheduler; automatic or manual).
 - **OpenDT, topology:** the datacenter, its racks and their hosts, edited in place (a row's pencil, + to add one by

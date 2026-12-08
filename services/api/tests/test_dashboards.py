@@ -3,7 +3,7 @@
 import json
 import re
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 from api import levers, main, twin
@@ -84,7 +84,10 @@ def test_panels_call_api_routes(dashboard):
 
 @pytest.mark.parametrize("name", OURS)
 def test_graphs_mark_topology_changes(name):
-    assert [urlparse(m["url"]).path for m in markers(load(name))] == ["/api/events"]
+    # one query per maker, each in its own colour
+    urls = [urlparse(m["url"]) for m in markers(load(name))]
+    assert [url.path for url in urls] == ["/api/events", "/api/events"]
+    assert [parse_qs(url.query)["by"] for url in urls] == [["Automatic"], ["Manual"]]
 
 
 @pytest.mark.parametrize(
@@ -134,3 +137,15 @@ def test_heatmap_buckets_are_the_api_buckets():
         if kind == "status-history"
     ]
     assert sorted(columns[1:]) == sorted(twin.BUCKETS)  # after the timestamp, the busiest first
+
+
+def test_goal_tiles_colour_by_the_policy_default():
+    """The tiles colour by the goal in tiles.yaml, which follows the decision policy's default."""
+    import yaml
+    from odt_common.config import DecisionPolicy
+
+    tiles = yaml.safe_load(
+        (REPO / "services" / "grafana" / "dashboards" / "tiles.yaml").read_text()
+    )
+    policy = DecisionPolicy()
+    assert tiles["goal"] == {"share": policy.goal_share, "seconds": policy.goal_seconds}
