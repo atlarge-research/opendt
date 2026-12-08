@@ -55,9 +55,6 @@ $RECYCLE.BIN/
 ### Jupyter ###
 .ipynb_checkpoints/
 
-### Claude Code (local settings) ###
-.claude/settings.local.json
-
 ### Scala ###
 .bsp/
 
