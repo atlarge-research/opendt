@@ -1,6 +1,6 @@
 """Grafana's v2 dashboard format: elements, layouts, variables, and the decisions markers."""
 
-from panels import API, DS, MARKERS, WEEK, status, target
+from panels import API, DECIDED, DS, status, target
 
 
 def data_query(target):
@@ -100,6 +100,15 @@ def all_of(*rules):
     }
 
 
+def any_of(*rules):
+    """Shown while at least one of the conditions holds."""
+    items = [item for rule in rules for item in rule["spec"]["items"]]
+    return {
+        "kind": "ConditionalRenderingGroup",
+        "spec": {"visibility": "show", "condition": "or", "items": items},
+    }
+
+
 def auto(shown, columns):
     """An auto grid of equal panels, each with the rule that shows it: (name, rule)."""
     items = [
@@ -173,22 +182,28 @@ def custom(name, label, values, multi=False, current=None):
     }
 
 
-# a marker's text, on hover: what changed, and by whom (e.g., Hosts 277 to 2,770 (Manual))
-EVENTS = target(
-    f"{API}/api/events?markers=$markers",
-    [("time", "time", "timestamp"), ("text", "change", "string"), ("by", "by", "string")],
-    [("change + ' (' + by + ')'", "text", "string")],
-)
-ANNOTATION = {
-    "kind": "AnnotationQuery",
-    "spec": {
-        "name": "Decisions",
-        "enable": True,
-        "hide": True,  # switched in the control panel
-        "iconColor": MARKERS,
-        "query": data_query(EVENTS),
-    },
-}
+def marked(by):
+    """The markers of one maker's decisions, in its own colour: Automatic (the self-calibrator) or Manual. A
+    marker's text, on hover: what changed, and by whom (e.g., Hosts: 277 SURF-SARA → 2,770 SURF-SARA (+900% hosts)
+    (Manual))."""
+    query = target(
+        f"{API}/api/events?markers=$markers&by={by}",
+        [("time", "time", "timestamp"), ("text", "change", "string"), ("by", "by", "string")],
+        [("change + ' (' + by + ')'", "text", "string")],
+    )
+    return {
+        "kind": "AnnotationQuery",
+        "spec": {
+            "name": f"Decisions, {by}",
+            "enable": True,
+            "hide": True,  # switched in the control panel
+            "iconColor": DECIDED[by][0],
+            "query": data_query(query),
+        },
+    }
+
+
+ANNOTATIONS = [marked(by) for by in DECIDED]
 
 
 def dashboard(uid, title, panels, layout, variables=(), window="day"):
@@ -206,7 +221,7 @@ def dashboard(uid, title, panels, layout, variables=(), window="day"):
             "liveNow": False,
             "preload": False,
             "links": [],
-            "annotations": [ANNOTATION],
+            "annotations": ANNOTATIONS,
             "elements": {
                 name: element(i, panel) for i, (name, panel) in enumerate(panels.items(), 1)
             },
@@ -220,7 +235,8 @@ def dashboard(uid, title, panels, layout, variables=(), window="day"):
             ],
             "timeSettings": {
                 "timezone": "utc",
-                **WEEK,
+                "from": "now-24h",
+                "to": "now",
                 "autoRefresh": "5s",
                 "autoRefreshIntervals": ["5s", "10s", "30s", "1m", "5m"],
                 "hideTimepicker": True,  # the control panel's Time instead; so full screen has no top bar

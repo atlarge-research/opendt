@@ -25,6 +25,12 @@ def test_calibration_config_searches_r_from_3_to_9():
     assert (calibrator.min_value, calibrator.max_value, calibrator.linspace_points) == (3, 9, 7)
 
 
+def test_example_config_for_an_in_vitro_datacenter_is_valid():
+    config = AppConfig.load(REPO / "config/example.yaml")
+    assert config.services.dc_vitro.ssh[-1] == "USER@CONTROL_NODE"
+    assert config.services.simulator.decide_url
+
+
 def test_topology_for_the_demo_is_surf_with_2770_hosts():
     surf = json.loads((REPO / "workload/SURF/topology.json").read_text())
     demo = json.loads((CONFIGS / "topology_2770_hosts.json").read_text())

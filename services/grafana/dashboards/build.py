@@ -1,6 +1,7 @@
-"""Writes the dashboards into the provisioning folder: python3 services/grafana/dashboards/build.py"""
+"""Writes the dashboards into the provisioning folder: python3 services/grafana/dashboards/build.py [FOLDER]"""
 
 import json
+import sys
 from pathlib import Path
 
 from screens import detailed, topology, tutorial
@@ -19,4 +20,4 @@ def write(out=OUT):
 
 
 if __name__ == "__main__":
-    write()
+    write(Path(sys.argv[1]) if len(sys.argv) > 1 else OUT)

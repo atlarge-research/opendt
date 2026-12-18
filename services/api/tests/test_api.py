@@ -1,49 +1,18 @@
 """The dashboard endpoints: the twin's status, the cluster over time, and the control panel."""
 
+import io
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 from api import hosts, levers, main, prefabs, twin
 from conftest import write_window
 from fastapi import HTTPException
-from odt_common import AppConfig
 from odt_common.config import DynamicConfigEvent
 from odt_common.models import Topology
 
 REPO = Path(__file__).resolve().parents[3]
-
-
-@pytest.fixture
-def api(run_dir, monkeypatch):
-    """The API on the test run folder, with its Kafka messages collected instead of sent."""
-    monkeypatch.setenv("DATA_DIR", str(run_dir.parent))
-    monkeypatch.setenv("RUN_ID", run_dir.name)
-    main.app.state.config = AppConfig(
-        **{
-            "global": {"speed_factor": -1},
-            "services": {
-                "dc-mock": {"workload": "SURF"},
-                "simulator": {},
-            },
-            "kafka": {
-                "topics": {
-                    "sim_topology": {"name": "sim.topology"},
-                    "system": {"name": "sys.config"},
-                }
-            },
-        }
-    )
-    main.app.state.kafka_producer = object()
-    main.app.state.settings = {}
-    main.app.state.topology = None
-    sent = []
-    monkeypatch.setattr(
-        main,
-        "send_message",
-        lambda producer, topic, message, key=None: sent.append((topic, message, key)),
-    )
-    return sent
 
 
 def data(response):
@@ -54,6 +23,8 @@ def test_status(api):
     # flat, so the form fills its fields by name
     assert main.get_status() == {
         "twin_time": "2022-10-06T22:10:00+00:00",
+        "clock_mode": "simulated",
+        "display_time": "2022-10-06T22:10:00+00:00",
         "servers": "2,770 SURF-SARA",
         "hosts": 2770,
         "calibration_factor": 4.0,
@@ -61,6 +32,12 @@ def test_status(api):
         "scheduler": "Mem",
         "speed_factor": -1,
         "calibration": False,  # and no settings of a calibrator: the test twin runs without one
+        "workers": "–",  # a replayed workload: no in-vitro workers
+        "scale_mode": "Dry run",
+        "automation": "–",
+        "namespace": "–",  # nor a namespace it is connected to
+        "cpu_calibration": "off",
+        "calibration_card": "Accuracy",
     }
 
 
@@ -199,7 +176,8 @@ def test_markers_time_format(api):
     assert data(main.get_events()) == [
         {
             "time": "2022-10-06T22:05:00.000Z",
-            "text": "Hosts 277 SURF-SARA to 2,770 SURF-SARA",
+            "kind": "servers",
+            "text": "Hosts: 277 SURF-SARA → 2,770 SURF-SARA (+900% hosts)",
             "by": "Manual",
         }
     ]
@@ -207,6 +185,14 @@ def test_markers_time_format(api):
 
 def test_markers_off(api):
     assert data(main.get_events(markers="off")) == []
+
+
+def test_markers_by_maker(api, run_dir):
+    # each maker's markers in its own colour: the self-calibrator's (r) apart from the operator's
+    write_window(run_dir, 3, 15, hosts=2770, active=[30], r=9.0)
+    assert [e["kind"] for e in data(main.get_events(by="Automatic"))] == ["calibration_factor"]
+    assert [e["kind"] for e in data(main.get_events(by="Manual"))] == ["servers"]
+    assert len(data(main.get_events())) == 2
 
 
 def test_components():
@@ -254,5 +240,315 @@ def test_status_at_start(api, tmp_path, monkeypatch):
         "WORKLOAD_DIR", str(REPO / "workload" / "SURF")
     )  # its topology: the twin's at start
     status = {"speed_factor": -1, "calibration": False, "servers": "277 SURF-SARA", "hosts": 277}
+    status |= {"workers": "–", "scale_mode": "Dry run", "automation": "–", "namespace": "–"}
+    status |= {"cpu_calibration": "off", "calibration_card": "Accuracy"}
     status |= {"calibration_factor": 4, "carbon_zone": "NL"}
+    status |= {"clock_mode": "simulated", "display_time": None}
     assert main.get_status() == status
+
+
+def test_observed_status_clock_advances_separately_from_simulated_time(api, run_dir):
+    (run_dir / "vitro").mkdir()
+
+    before = datetime.now(UTC)
+    status = main.get_status()
+
+    assert status["clock_mode"] == "observed"
+    assert status["twin_time"] == "2022-10-06T22:10:00+00:00"
+    assert before <= datetime.fromisoformat(status["display_time"]) <= datetime.now(UTC)
+
+
+def test_observed_status_clock_before_the_first_window(api, tmp_path, monkeypatch):
+    data_dir = tmp_path / "live"
+    monkeypatch.setenv("DATA_DIR", str(data_dir))
+    monkeypatch.setenv("WORKLOAD_DIR", str(REPO / "workload" / "SURF"))
+    (data_dir / "run" / "vitro").mkdir(parents=True)
+
+    before = datetime.now(UTC)
+    status = main.get_status()
+
+    assert status["clock_mode"] == "observed"
+    assert "twin_time" not in status
+    assert before <= datetime.fromisoformat(status["display_time"]) <= datetime.now(UTC)
+
+
+def test_datacenter_as_observed(api, run_dir):
+    assert data(main.get_datacenter(points=1000)) == []  # a replayed workload has no observed state
+
+    rows = [
+        {"timestamp": f"2026-11-27T21:30:0{n}+00:00", "jobs_waiting": n, "jobs_running": 2}
+        | {"workers": 6, "workers_taking_jobs": 4}
+        for n in range(6)
+    ]
+    (run_dir / "vitro").mkdir()
+    (run_dir / "vitro" / "observed.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+
+    observed = data(main.get_datacenter(points=1000))
+    assert [row["jobs_waiting"] for row in observed] == [0, 1, 2, 3, 4, 5]
+    assert observed[-1] | {"timestamp": 0} == rows[-1] | {"timestamp": 0}
+    # about 3 points, counted from the latest; and from a time on
+    assert [row["jobs_waiting"] for row in data(main.get_datacenter(points=3))] == [1, 3, 5]
+    late = data(
+        main.get_datacenter(start=datetime(2026, 11, 27, 21, 30, 4, tzinfo=UTC), points=1000)
+    )
+    assert [row["jobs_waiting"] for row in late] == [4, 5]
+
+
+def test_datacenter_the_last_hours_by_the_clock(api, run_dir):
+    now = datetime.now(UTC)
+    rows = [
+        {"timestamp": (now - timedelta(hours=h)).isoformat(), "jobs_waiting": n, "jobs_running": 0}
+        | {"workers": 6, "workers_taking_jobs": 3}
+        for n, h in enumerate((30, 2, 0.01))
+    ]
+    (run_dir / "vitro").mkdir()
+    (run_dir / "vitro" / "observed.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    # the screen's time (the twin's, a day back) does not matter
+    twin_day = {"start": now - timedelta(days=2), "end": now - timedelta(days=1)}
+    recent = data(main.get_datacenter(hours=24, points=1000, **twin_day))
+    # first a row without values at the window's start, so a plot shows the whole window
+    assert [row["jobs_waiting"] for row in recent] == [None, 1, 2]
+    start = datetime.fromisoformat(recent[0]["timestamp"].replace("Z", "+00:00"))
+    assert abs(start - (now - timedelta(hours=24))) < timedelta(minutes=1)
+    # thinned, the row of the window's start stays
+    assert [row["jobs_waiting"] for row in data(main.get_datacenter(hours=24, points=1))] == [
+        None,
+        2,
+    ]
+
+
+def test_datacenter_by_the_screens_time(api, run_dir):
+    now = datetime.now(UTC)
+    rows = [
+        {"timestamp": (now - timedelta(hours=h)).isoformat(), "jobs_waiting": n, "jobs_running": 0}
+        | {"workers": 6, "workers_taking_jobs": 3}
+        for n, h in enumerate((30, 10, 2))
+    ]
+    (run_dir / "vitro").mkdir()
+    (run_dir / "vitro" / "observed.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    # 6 h: the last 6 hours by the clock; Day (and Week): the last 24
+    for window, hours, waiting in (
+        ("hours", 6, [None, 2]),
+        ("day", 24, [None, 1, 2]),
+        ("week", 24, [None, 1, 2]),
+    ):
+        recent = data(main.get_datacenter(window=window, points=1000))
+        assert [row["jobs_waiting"] for row in recent] == waiting
+        start = datetime.fromisoformat(recent[0]["timestamp"].replace("Z", "+00:00"))
+        assert abs(start - (now - timedelta(hours=hours))) < timedelta(minutes=1)
+
+
+def decided(node, action="cordon", reason="idle", dry_run=True, minute=7, **more):
+    """A scale decision as dc-vitro records it."""
+    return more | {
+        "time": f"2022-10-06T22:0{minute}:00+00:00",
+        "direction": "down" if action == "cordon" else "up",
+        "action": action,
+        "node": node,
+        "jobs": 0,
+        "reason": reason,
+        "dry_run": dry_run,
+        "executed": not dry_run,
+        "confirmed": None if dry_run else more.get("confirmed", True),
+        "error": more.get("error"),
+        "workers": [],
+    }
+
+
+def test_scale_decisions_are_decisions(api, run_dir):
+    (run_dir / "vitro").mkdir()
+    (run_dir / "vitro" / "decisions.jsonl").write_text(
+        "".join(
+            json.dumps(d) + "\n"
+            for d in [
+                decided("cloud1", dry_run=False, minute=1),
+                decided(None, reason="at least one worker keeps taking jobs"),  # changed nothing
+                decided("cloud1", "uncordon", minute=9),
+            ]
+        )
+    )
+    # the hosts that changed at 22:05 are the observed workers, no decision: not shown
+    assert [(e["time"][11:16], e["text"], e["by"]) for e in data(main.get_events(by="Manual"))] == [
+        ("22:01", "Workers: cordon cloud1, idle", "Manual"),
+        ("22:09", "Workers: uncordon cloud1, idle (dry run, only logged)", "Manual"),
+    ]
+
+
+def test_status_has_the_observed_workers(api, run_dir, monkeypatch):
+    (run_dir / "vitro").mkdir()
+    states = [{"workers": 4, "workers_taking_jobs": n} for n in (4, 3)]
+    (run_dir / "vitro" / "observed.jsonl").write_text("".join(json.dumps(s) + "\n" for s in states))
+    main.app.state.config.services.dc_vitro.dry_run = False
+    assert (main.get_status()["workers"], main.get_status()["scale_mode"]) == ("3 of 4", "Live")
+    # the namespace of the service it is connected to, as the configuration names it
+    main.app.state.config.services.dc_vitro.namespace = "ata-demo"
+    assert main.get_status()["namespace"] == "ata-demo"
+
+
+class Answer:
+    def __init__(self, body):
+        self.body = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        pass
+
+    def read(self):
+        return json.dumps(self.body).encode()
+
+
+def test_failed_and_unconfirmed_decisions_say_so(api, run_dir):
+    (run_dir / "vitro").mkdir()
+    (run_dir / "vitro" / "decisions.jsonl").write_text(
+        "".join(
+            json.dumps(d) + "\n"
+            for d in [
+                decided("cloud1", dry_run=False, minute=1, confirmed=False, error="Forbidden"),
+                decided("cloud2", dry_run=False, minute=2, confirmed=False),
+                # the cluster could not be read: no node, still a decision
+                decided(None, reason="could not read the cluster", minute=3, error="timed out"),
+            ]
+        )
+    )
+    assert [e["text"] for e in data(main.get_events(by="Manual"))][:3] == [
+        "Workers: cordon cloud1, idle; failed: Forbidden",
+        "Workers: cordon cloud2, idle; not confirmed, the node is not cordoned",
+        "Workers: cordon, could not read the cluster; failed: timed out",
+    ]
+
+
+@pytest.fixture
+def dc_vitro(api, monkeypatch):
+    """dc-vitro, answering `answers[path]`: what it was asked, (method, path, JSON body)."""
+    asked, answers = [], {}
+
+    def urlopen(request, timeout):
+        path = request.full_url.removeprefix("http://dc-vitro:8080")
+        asked.append((request.method, path, request.data and json.loads(request.data)))
+        return Answer(answers[path])
+
+    monkeypatch.setattr(main.urllib.request, "urlopen", urlopen)
+    return asked, answers
+
+
+def test_a_decision_goes_to_dc_vitro_with_who_made_it(dc_vitro):
+    asked, answers = dc_vitro
+    answers["/decisions"] = [decided("cloud1")]
+    automated = main.Decision(action="down", decider="queue-policy", reason="idle", request_id="r1")
+    assert data(main.scale(automated))[0]["node"] == "cloud1"
+    main.scale(main.Decision(action="up", decider="operator", by="Manual", node="cloud-2.lab"))
+    assert [(method, path) for method, path, _ in asked] == [("POST", "/decisions")] * 2
+    assert [body for *_, body in asked] == [
+        {
+            "action": "down",
+            "decider": "queue-policy",
+            "by": "Automatic",  # unless said: decisions are automated
+            "reason": "idle",
+            "request_id": "r1",
+        },
+        {"action": "up", "decider": "operator", "by": "Manual", "node": "cloud-2.lab"},
+    ]
+
+
+def test_a_decision_of_several_workers_goes_to_dc_vitro(dc_vitro):
+    asked, answers = dc_vitro
+    answers["/decisions"] = [decided("cloud1"), decided("cloud2")]
+    made = data(main.scale(main.Decision(action="up", decider="simulator", count=2)))
+    assert [d["node"] for d in made] == ["cloud1", "cloud2"]
+    assert asked[0][2] == {"action": "up", "decider": "simulator", "by": "Automatic", "count": 2}
+    # one worker when one is named, and for a reset; 16 at most
+    for wrong in (
+        {"action": "up", "node": "cloud2", "count": 2},
+        {"action": "reset", "count": 2},
+        {"action": "up", "count": 0},
+        {"action": "up", "count": 17},
+    ):
+        with pytest.raises(ValueError):
+            main.Decision(decider="simulator", **wrong)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"action": "down"},  # who made it
+        {"action": "down", "decider": "has space"},
+        {"action": "down", "decider": "x", "node": "cloud1;reboot"},
+        {"action": "sideways", "decider": "x"},
+    ],
+)
+def test_what_is_no_decision(fields):
+    with pytest.raises(ValueError):
+        main.Decision(**fields)
+
+
+def test_observation_workers_and_automation(dc_vitro):
+    asked, answers = dc_vitro
+    answers["/observation"] = {"workers": [], "cluster": None, "automation": {"enabled": True}}
+    answers["/workers"] = [{"name": "cloud1", "ready": True, "schedulable": False, "jobs": 0}]
+    answers["/automation"] = {"enabled": False}
+    assert main.get_observation()["automation"]["enabled"] is True
+    assert data(main.get_workers())[0]["schedulable"] is False
+    assert main.set_automation(main.Automation(enabled=False)) == {"enabled": False}
+    assert main.get_automation() == {"enabled": False}
+    assert [(m, p, b) for m, p, b in asked] == [
+        ("GET", "/observation", None),
+        ("GET", "/workers", None),
+        ("PUT", "/automation", {"enabled": False}),
+        ("GET", "/automation", None),
+    ]
+
+
+@pytest.mark.parametrize(
+    "saved, shown",
+    [
+        ({"enabled": True, "decider": "queue-policy"}, "On (queue-policy)"),
+        ({"enabled": True, "decider": None}, "On"),
+        ({"enabled": False}, "Paused"),
+        ({"enabled": True, "held_until": "2999-01-01T20:15:00+00:00"}, "Held until 20:15:00"),
+        ({"enabled": True, "cooling_until": "2999-01-01T20:01:00+00:00"}, "Cooling until 20:01:00"),
+        ({"enabled": True, "held_until": "2000-01-01T20:15:00+00:00"}, "On"),  # passed since
+    ],
+)
+def test_status_has_the_automation(api, run_dir, saved, shown):
+    (run_dir / "vitro").mkdir()
+    (run_dir / "vitro" / "automation.json").write_text(json.dumps(saved))
+    assert main.get_status()["automation"] == shown
+
+
+def test_an_automated_decision_is_marked_as_the_deciders(api, run_dir):
+    (run_dir / "vitro").mkdir()
+    automated = decided("cloud1", minute=1, by="Automatic", decider="queue-policy")
+    automated["cause"] = "queue empty for 10 min"
+    manual = decided("cloud1", "uncordon", minute=2, dry_run=False, by="Manual", decider="operator")
+    (run_dir / "vitro" / "decisions.jsonl").write_text(
+        json.dumps(automated) + "\n" + json.dumps(manual) + "\n"
+    )
+    assert [e["text"] for e in data(main.get_events(by="Automatic"))] == [
+        "Workers: cordon cloud1, idle; queue empty for 10 min (queue-policy, dry run, only logged)"
+    ]
+    assert data(main.get_events(by="Manual"))[0]["text"] == (
+        "Workers: uncordon cloud1, idle (operator)"
+    )
+
+
+def test_a_decision_without_the_datacenter(api, monkeypatch):
+    def urlopen(request, timeout):
+        raise main.urllib.error.URLError("Name or service not known")
+
+    monkeypatch.setattr(main.urllib.request, "urlopen", urlopen)
+    with pytest.raises(HTTPException) as refused:
+        main.scale(main.Decision(action="up", decider="planner"))
+    assert refused.value.status_code == 503
+
+
+def test_a_decision_when_kubectl_fails(api, monkeypatch):
+    def urlopen(request, timeout):
+        body = io.BytesIO(b'{"detail": "kubectl failed: Forbidden", "decisions": []}')
+        raise main.urllib.error.HTTPError(request.full_url, 502, "Bad Gateway", {}, body)
+
+    monkeypatch.setattr(main.urllib.request, "urlopen", urlopen)
+    with pytest.raises(HTTPException) as refused:
+        main.scale(main.Decision(action="down", decider="planner"))
+    assert (refused.value.status_code, refused.value.detail) == (502, "kubectl failed: Forbidden")

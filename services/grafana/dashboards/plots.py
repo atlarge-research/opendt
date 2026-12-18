@@ -1,5 +1,6 @@
 """What each plot shows, one definition per plot, from the API's endpoints."""
 
+import os
 import re
 from pathlib import Path
 
@@ -13,6 +14,8 @@ from panels import (
     BROWSER_API,
     CLUSTER,
     CO2,
+    DASHED,
+    DECIDED,
     GREEN,
     GREY,
     ORANGE,
@@ -151,7 +154,353 @@ def colored(name, colors, **props):
     return override(name, **thresholds(colors), **props)
 
 
+def worded(name, colors, **props):
+    """A word in the colour that means it ({word: colour}), e.g. Applied in green."""
+    words = {word: {"color": color, "index": i} for i, (word, color) in enumerate(colors.items())}
+    return override(name, mappings=[{"type": "value", "options": words}], **props)
+
+
+def dashed(panel, name, **props):
+    """A line of the panel dashed, as a reference (a goal), not data; `props`, more of its own."""
+    panel["fieldConfig"]["overrides"].append(
+        override(name, custom__lineStyle=DASHED, custom__lineWidth=1, **props)
+    )
+    return panel
+
+
+# the adaptation goal (tiles.yaml, or the run's, which make up sets): a share of the jobs within a time; green from
+# the share, red under it
+GOAL = {
+    key: float(os.getenv(f"OPENDT_GOAL_{key.upper()}") or CONFIG["goal"][key])
+    for key in ("share", "seconds")
+}
+GOAL = {key: int(value) if value.is_integer() else value for key, value in GOAL.items()}
+GOAL_SHARE = {0: "red", GOAL["share"]: "green"}
+GOAL_TIME = {0: "green", GOAL["seconds"]: "red"}
+GOAL_URL = f"{API}/api/goal"
+# the CPU self-calibration (api/cpu.py): the profile now, its measurements in the window, its latest check and update
+CPU = f"{API}/api/cpu"
+CPU_NOW = [
+    ("profile", "Profile [cores]"),
+    ("measurements", "Measurements, 10 min"),
+    ("checked", "Last check", "timestamp"),
+    ("update", "Last update", "string"),
+]
+CPU_UNITS = [
+    override("Profile [cores]", decimals=4),
+    override("Measurements, 10 min", decimals=0),
+    override("Last check", unit="dateTimeAsIsoNoDateIfToday"),
+]
+
+DECISION, HISTORY = f"{API}/api/decision", f"{API}/api/decision/history"
+USAGE = f"{API}/api/usage"
+# a worker's usage, in the colour of what it means: busy is work done, idle is capacity paid for and not used
+WORKER_STATES = {
+    "busy": GREEN,
+    "idle": ORANGE,
+    "draining": BLUE,
+    "cordoned": GREY,
+    "not ready": RED,
+}
+# what came of a decision maker's evaluation, in the colour of what it means
+OUTCOMES = {
+    "Applied": GREEN,
+    "Kept": BLUE,
+    "Recommended": BLUE,
+    "Refused": ORANGE,
+    "Unchanged": GREY,
+    "Sent": GREY,
+    "Failed": RED,
+    "None": GREY,
+}
+
 ROWS = {
+    # the in-vitro datacenter itself, as dc-vitro observes it, and the adaptation goal its jobs meet; the rows
+    # below are the twin's simulation
+    "Datacenter, observed": {
+        # six numbers, as each Overview: the goal now and so far, then why (turnaround, wait), then the jobs
+        "goal-now": stat(
+            "Overview",
+            f"{GOAL_URL}?recent=10",
+            [
+                ("share_recent", "Within goal, 10 min"),
+                ("share", "Within goal, so far"),
+                ("turnaround_p95_s", "p95 turnaround [s]"),
+                ("wait_mean_s", "Mean wait [s]"),
+                ("missed", "Jobs missed"),
+                ("late_unfinished", "Late, not done"),
+            ],
+            [
+                *(
+                    colored(name, GOAL_SHARE, unit="percentunit", decimals=1)
+                    for name in ("Within goal, 10 min", "Within goal, so far")
+                ),
+                colored("p95 turnaround [s]", GOAL_TIME),
+                *units("locale", "Jobs missed", decimals=0),
+                # a job already past the goal's time that is not done yet: red while there is one
+                colored("Late, not done", {0: "green", 1: "red"}, unit="locale", decimals=0),
+            ],
+            root="summary",
+            decimals=0,
+        ),
+        "goal": dashed(
+            timeseries(
+                "Jobs within the goal",
+                GOAL_URL + RANGE + "&minutes=1&recent=10",
+                "Jobs within the goal [%]",
+                {"Last 10 min": GREEN, "So far": BLUE, "Goal": RED},
+                [
+                    ("share_recent", "Last 10 min"),
+                    ("share_so_far", "So far"),
+                    ("goal_share", "Goal"),
+                ],
+                unit="percentunit",
+                decimals=0,
+                apart=["So far"],
+            ),
+            "Goal",
+        ),
+        "turnaround": dashed(
+            timeseries(
+                "Job turnaround vs. goal",
+                f"{GOAL_URL}/jobs" + RANGE,
+                "Time [s]",
+                {"Turnaround": BLUE, "Wait": YELLOW, "Late, not done": ORANGE, "Goal": RED},
+                [
+                    ("turnaround_s", "Turnaround"),
+                    ("wait_s", "Wait"),
+                    ("late_s", "Late, not done"),
+                    ("goal_seconds", "Goal"),
+                ],
+                decimals=0,
+                drawStyle="points",
+                pointSize=6,
+            ),
+            # the goal a line through the jobs' points
+            "Goal [s]",
+            custom__drawStyle="line",
+        ),
+        "observed": timeseries(
+            "Jobs and workers, observed",
+            f"{API}/api/datacenter" + RANGE,
+            "Jobs, workers",
+            {
+                "Jobs waiting": YELLOW,
+                "Jobs running": BLUE,
+                "Workers taking jobs": GREEN,
+                "Workers": GREY,
+            },
+            [
+                ("jobs_waiting", "Jobs waiting"),
+                ("jobs_running", "Jobs running"),
+                ("workers_taking_jobs", "Workers taking jobs"),
+                ("workers", "Workers"),
+            ],
+            unit="locale",
+            decimals=0,
+            apart=["Workers"],
+        ),
+    },
+    # how the in-vitro datacenter's workers are used: capacity paid for (taking jobs) against capacity used (busy)
+    "Worker usage": {
+        "usage-now": stat(
+            "Overview",
+            f"{USAGE}?recent=10",
+            [
+                ("usage_now", "Usage now"),
+                ("usage_recent", "Usage, 10 min"),
+                ("usage_so_far", "Usage, so far"),
+                ("busy", "Busy now"),
+                ("idle", "Idle now"),
+                ("minutes_idle", "Idle so far [worker-min]"),
+            ],
+            units("percentunit", "Usage now", "Usage, 10 min", "Usage, so far", decimals=0),
+            root="summary",
+            unit="locale",
+            decimals=0,
+        ),
+        # the workers taking jobs, stacked: busy and idle; and those cordoned still finishing a job
+        "usage": timeseries(
+            "Workers busy and idle",
+            f"{USAGE}" + RANGE + "&minutes=1",
+            "Workers",
+            {"Busy": GREEN, "Idle": ORANGE, "Draining": BLUE},
+            [("busy", "Busy"), ("idle", "Idle"), ("draining", "Draining")],
+            decimals=1,
+            fillOpacity=60,
+            stacking={"mode": "normal", "group": "A"},
+        ),
+        "usage-share": timeseries(
+            "Worker usage",
+            f"{USAGE}" + RANGE + "&minutes=1",
+            "Busy of the workers taking jobs [%]",
+            {"Usage": GREEN},
+            [("usage", "Usage")],
+            unit="percentunit",
+            decimals=0,
+        ),
+        "usage-workers": table(
+            "Workers",
+            f"{USAGE}/workers",
+            [
+                ("worker", "Worker", "string"),
+                ("state", "State", "string"),
+                ("jobs", "Jobs"),
+                ("since", "Since", "timestamp"),
+                ("minutes_busy", "Busy [min]"),
+                ("minutes_idle", "Idle [min]"),
+                ("usage", "Usage"),
+            ],
+            [
+                worded("State", WORKER_STATES, custom__cellOptions={"type": "color-text"}),
+                override("Jobs", decimals=0, custom__width=55),
+                override("Since", unit="time:MM-DD HH:mm:ss"),
+                *units("locale", "Busy [min]", "Idle [min]", decimals=0),
+                override(
+                    "Usage",
+                    unit="percentunit",
+                    decimals=0,
+                    min=0,
+                    max=1,
+                    color={"mode": "fixed", "fixedColor": GREEN},
+                    custom__cellOptions={"type": "gauge", "mode": "basic"},
+                ),
+            ],
+        ),
+    },
+    # the simulation-based decision maker: what it saw, the scenarios it simulated, what it recommended and why,
+    # and what came of it on the datacenter
+    "Decision maker": {
+        "decision-now": stat(
+            "Overview",
+            DECISION,
+            [
+                ("recommended", "Recommended", "string"),
+                ("outcome", "Outcome", "string"),
+                ("workers_taking_jobs", "Workers now"),
+                ("recommended_workers", "Workers recommended"),
+                ("load_workers", "Load [workers]"),
+                ("horizon_s", "Looks ahead [s]"),
+            ],
+            [
+                worded("Outcome", OUTCOMES),
+                override("Load [workers]", decimals=1),
+            ],
+            root="summary",
+            unit="locale",
+            decimals=0,
+        ),
+        # the latest evaluation's scenarios: why it recommended what it did
+        "scenarios": table(
+            "Scenarios of the latest evaluation",
+            DECISION,
+            [
+                ("recommended", "★", "string"),
+                ("scenario", "Scenario", "string"),
+                ("workers", "Workers"),
+                ("jobs", "Jobs"),
+                ("within_goal", "Within goal"),
+                ("share", "Share within goal"),
+                ("meets", "Meets plan", "string"),
+            ],
+            [
+                override("★", custom__width=36),
+                override("Scenario", custom__width=80),
+                override(
+                    "Share within goal",
+                    unit="percentunit",
+                    decimals=0,
+                    min=0,
+                    max=1,
+                    **thresholds(GOAL_SHARE),
+                    custom__cellOptions={"type": "gauge", "mode": "basic"},
+                ),
+                worded(
+                    "Meets plan",
+                    {"yes": GREEN, "no": ORANGE},
+                    custom__width=90,
+                    custom__cellOptions={"type": "color-text"},
+                ),
+            ],
+        ),
+        "decision-workers": timeseries(
+            "Workers: taking jobs vs. recommended",
+            HISTORY + RANGE,
+            "Workers",
+            {"Taking jobs": GREEN, "Recommended": BLUE, "Load": ORANGE},
+            [
+                ("workers_taking_jobs", "Taking jobs"),
+                ("recommended_workers", "Recommended"),
+                ("load_workers", "Load"),
+            ],
+            decimals=1,
+            apart=["Recommended"],
+            lineInterpolation="stepAfter",
+        ),
+        # each scenario's share within the goal at every evaluation: the recommendation follows from them
+        "decision-shares": dashed(
+            timeseries(
+                "Scenarios within the goal",
+                HISTORY + RANGE,
+                "Jobs within the goal [%]",
+                {"Down": YELLOW, "Same": BLUE, "Up": GREEN, "Plan": RED},
+                [
+                    ("share_down", "Down"),
+                    ("share_same", "Same"),
+                    ("share_up", "Up"),
+                    ("plan_share", "Plan"),
+                ],
+                unit="percentunit",
+                decimals=0,
+                lineInterpolation="stepAfter",
+            ),
+            "Plan",
+        ),
+    },
+    # every up and down the decision maker recommended, latest first, with what came of it and its whole reason:
+    # a row of its own, the whole width, for the reasons are long; a run of the same one, one line
+    "Decision maker's recommendations": {
+        "decision-log": table(
+            "Decisions recommended",
+            f"{HISTORY}?changes=true&collapse=true&limit=200",
+            [
+                ("timestamp", "Time", "timestamp"),
+                ("until", "Until", "timestamp"),
+                ("repeats", "Times"),
+                ("decision", "Decision", "string"),
+                ("outcome", "Outcome", "string"),
+                ("outcome_detail", "Detail", "string"),
+                ("reason", "Reason", "string"),
+            ],
+            [
+                *(
+                    override(n, unit="time:MM-DD HH:mm:ss", custom__width=125)
+                    for n in ("Time", "Until")
+                ),
+                override("Times", unit="locale", decimals=0, custom__width=60),
+                override("Decision", custom__width=170),
+                worded(
+                    "Outcome",
+                    OUTCOMES,
+                    custom__width=100,
+                    custom__cellOptions={"type": "color-text"},
+                ),
+                override(
+                    "Detail",
+                    custom__width=260,
+                    custom__cellOptions={"type": "auto", "wrapText": True},
+                ),
+                # the rest of the width, and as many lines as it takes
+                override(
+                    "Reason",
+                    custom__minWidth=400,
+                    custom__cellOptions={"type": "auto", "wrapText": True},
+                    custom__inspect=True,
+                ),
+            ],
+            sort="Time",
+        ),
+    },
     "Performance": {
         "scheduling-now": stat(
             "Overview",
@@ -397,7 +746,82 @@ ROWS = {
             signed=True,
         ),
     },
+    # in place of Twin accuracy on the in-vitro datacenter (screens.py): its jobs' CPU profile calibrates itself
+    "CPU calibration": {
+        "cpu-now": stat(
+            "Overview",
+            f"{CPU}/calibration",
+            CPU_NOW,
+            [
+                *CPU_UNITS,
+                override("Jobs matched", decimals=0),
+                override("Modeled − measured", unit="percent", decimals=2),
+            ],
+            more=[
+                target(
+                    f"{CPU}/jobs" + RANGE,
+                    [
+                        ("matched", "Jobs matched"),
+                        ("measured_cpu_s", "Measured CPU [s]"),
+                        ("modeled_cpu_s", "Modeled CPU seconds"),
+                        ("difference_pct", "Modeled − measured"),
+                    ],
+                )
+                | {"root_selector": "summary"}
+            ],
+            decimals=1,
+        ),
+        "cpu-profile": timeseries(
+            "CPU profile of image-batch",
+            f"{CPU}/profile" + RANGE,
+            "Profile [cores]",
+            {"Profile": BLUE},
+            [("profile", "Profile")],
+            decimals=4,
+            lineInterpolation="stepAfter",
+        ),
+        "cpu-jobs": timeseries(
+            "CPU seconds per job, measured vs. modeled",
+            f"{CPU}/jobs" + RANGE,
+            "CPU time [s]",
+            {"Measured": GREEN, "Modeled CPU seconds": BLUE},
+            [("measured_cpu_s", "Measured"), ("modeled_cpu_s", "Modeled CPU seconds")],
+            decimals=1,
+            drawStyle="points",
+            pointSize=6,
+        ),
+        "cpu-table": table(
+            "Jobs, measured vs. modeled CPU",
+            f"{CPU}/jobs" + RANGE,
+            [
+                ("completed", "Completed", "timestamp"),
+                ("uid", "Job uid", "string"),
+                ("task_id", "OpenDC task"),
+                ("observer_task_id", "Observer task"),
+                ("run_s", "Run [s]"),
+                ("measured_cpu_s", "Measured CPU [s]"),
+                ("modeled_cpu_s", "Modeled CPU seconds"),
+                ("difference_cpu_s", "Modeled − measured [s]"),
+            ],
+            [
+                *units("none", "OpenDC task", "Observer task", decimals=0),
+                *units("none", "Run [s]", "Measured CPU [s]", "Modeled CPU seconds", decimals=2),
+                *units("none", "Modeled − measured [s]", decimals=2),
+            ],
+            sort="Completed",
+        ),
+    },
 }
+# a profile moves by thousandths: an axis from 0 would show no step
+del ROWS["CPU calibration"]["cpu-profile"]["fieldConfig"]["defaults"]["min"]
+
+# shares, of jobs within the goal: none above all of them
+for key, panel in (
+    ("Datacenter, observed", "goal"),
+    ("Worker usage", "usage-share"),
+    ("Decision maker", "decision-shares"),
+):
+    ROWS[key][panel]["fieldConfig"]["defaults"]["max"] = 1
 
 decisions = table(
     "Decisions",
@@ -406,8 +830,24 @@ decisions = table(
     [
         override("Time", unit="time:MM-DD HH:mm", custom__width=95),
         # a long change takes two lines
-        override("Change", custom__cellOptions={"type": "auto", "wrapText": True}),
-        override("By", custom__width=80),
+        override(
+            "Change", custom__cellOptions={"type": "auto", "wrapText": True}, custom__inspect=True
+        ),
+        # in the markers' colour: who made it, at a glance
+        override(
+            "By",
+            custom__width=80,
+            custom__cellOptions={"type": "color-text"},
+            mappings=[
+                {
+                    "type": "value",
+                    "options": {
+                        by: {"color": color, "index": i}
+                        for i, (by, (_, color)) in enumerate(DECIDED.items())
+                    },
+                }
+            ],
+        ),
     ],
     sort="Time",
     header=False,  # time, change, and by whom need no header
@@ -571,9 +1011,10 @@ GROUPS = {
         ),
         "Intensity [gCO₂/kWh]",
     ),
-    # 10% is the community-accepted error rate (question 1.1)
+    # 10% is the community-accepted error rate (question 1.1). On the in-vitro datacenter, which has no power
+    # draw to compare, the CPU self-calibration instead: the API names the card, and gives only its numbers
     "accuracy-group": stat(
-        "Accuracy",
+        "${calibration_card}",
         f"{ACCURACY}?minutes=5",
         [("mape", "MAPE, 5 min")],
         [
@@ -587,12 +1028,24 @@ GROUPS = {
             target(
                 ACCURACY,
                 [("mape", "MAPE, 1 h"), ("energy_error_pct", "Energy error so far"), ("r", "r")],
-            )
+            ),
+            target(f"{CPU}/calibration", CPU_NOW),
         ],
         decimals=1,
     ),
 }
+GROUPS["accuracy-group"]["fieldConfig"]["overrides"] += CPU_UNITS
 # the (i) of each panel, by its name
-PANELS = {"power": power, "co2": co2, "hosts": hosts, "decisions": decisions, **BOXES, **GROUPS}
+PANELS = {
+    **{key: plot for plots in ROWS.values() for key, plot in plots.items()},
+    "power": power,
+    "co2": co2,
+    "hosts": hosts,
+    "decisions": decisions,
+    **BOXES,
+    **GROUPS,
+}
 for name, info in CONFIG["info"].items():
-    PANELS[name]["description"] = info
+    PANELS[name]["description"] = info.format(
+        share=f"{GOAL['share']:.0%}", seconds=f"{GOAL['seconds']} s"
+    )

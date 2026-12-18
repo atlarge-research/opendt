@@ -17,7 +17,12 @@ WEEK = {"from": "2022-10-06T22:00:00.000Z", "to": "2022-10-13T22:00:00.000Z"}  #
 GREY, GREEN, BLUE = "#999999", "#009E73", "#338ec1"
 YELLOW, ORANGE, RED = "#F0E442", "#E69F00", "#D55E00"
 COLORS = {"red": RED, "orange": ORANGE, "yellow": YELLOW, "green": GREEN, "blue": BLUE}
-MARKERS = "rgba(128, 128, 128, 0.6)"  # faint, so the data stays in front; on both themes
+# the decisions, by who made them: blue (neutral) the self-calibrator's, orange the operator's; the markers' colour
+# faint, so the data stays in front (on both themes), and the Decisions log's in full
+DECIDED = {
+    "Automatic": ("rgba(51, 142, 193, 0.7)", BLUE),
+    "Manual": ("rgba(230, 159, 0, 0.7)", ORANGE),
+}
 BOX = "rgba(128, 128, 128, 0.15)"  # a box in a panel, on the dark and the light theme
 # the theme's text, fainter, and lines, on the dark and the light theme
 INK, FAINT, LINE = "inherit", "rgba(128, 128, 128, 0.9)", "rgba(128, 128, 128, 0.4)"
@@ -154,7 +159,7 @@ def timeseries(
         options["xField"] = "hours"
     else:
         query = target(url, [TIME, *columns], computed)
-        overrides["timestamp"] = {"custom__axisLabel": "Simulated time [UTC]"}
+        overrides["timestamp"] = {"custom__axisLabel": "Time [UTC]"}
     return {
         "type": "trend" if csv else "timeseries",
         "title": title,

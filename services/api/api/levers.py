@@ -73,5 +73,5 @@ def topology(
     for host in cluster["hosts"]:
         host["cpuPowerModel"]["calibrationFactor"] = r
     if zone:
-        cluster["powerSource"]["carbonTracePath"] = twin.CARBON_TRACES[zone]
+        cluster["powerSource"] = {"carbonTracePath": twin.CARBON_TRACES[zone]}
     return Topology(**topology).model_dump(mode="json")

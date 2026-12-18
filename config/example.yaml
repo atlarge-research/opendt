@@ -1,0 +1,67 @@
+# Example: OpenDT twinning an in-vitro datacenter that Continuum runs (application/image_batch of its branch
+# codex/fns-2026-10-08). Copy it (e.g. to config/<host>.yaml, which git ignores), fill in the ssh command and the
+# namespace, and start with: make up config=config/<host>.yaml vitro=true
+
+global:
+  speed_factor: 1  # of dc-mock's replay; dc-vitro follows the datacenter as it runs
+
+services:
+  dc-mock:
+    workload: "SURF"  # only without vitro=true
+
+  dc-vitro:
+    # kubectl runs on the control node of the cluster, reached with the key Continuum made (~/.ssh, at /ssh)
+    # and only if it is the node ~/.ssh/known_hosts knows, where Continuum records its guests
+    ssh: ["ssh", "-i", "/ssh/id_rsa_continuum", "-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile=/ssh/known_hosts", "-o", "LogLevel=ERROR", "USER@CONTROL_NODE"]
+    namespace: fns-demo  # of the observer's pod; a capture run has its own
+    cluster: datacenter  # the name of the topology's cluster
+    history_minutes: 0  # from when the twin starts; -1 = all the observer has, N = the last N minutes
+    # the image-batch Jobs' pods, as Continuum's job submitter labels them; without it, the adapter's own pod
+    # counts as a job, and its worker is never idle
+    jobs_selector: continuum.atlarge.nl/workload=image-batch
+    # scale decisions are automated: plug in a decider here (package.module:factory), or let an external
+    # decision-maker use the API (services/dc-vitro/README.md); dry_run: false applies them for real
+    # decider: my_package.policy:make
+    dry_run: false  # cordon and uncordon the workers for real
+
+  simulator:
+    simulation_frequency_minutes: 5
+    # a worker has 2 CPUs, but its system pods already request ~0.3 of them, so only one 1-CPU job fits:
+    # a host of the twin takes jobs up to 1.6 of its 2 cores
+    cpu_allocation_ratio: 0.8
+    # an image-batch job (its Kubernetes Job is named image-batch-...) is simulated at 0.9822 cores for as
+    # long as it runs: measured on the containers' own CPU counters (40 jobs) and checked on 120 others,
+    # where the observer's CPU samples that come with a job show under half of it; the value it starts from:
+    # then it follows the jobs dc-vitro measured (dc-vitro.cpu_container) that completed in the last 10 minutes
+    cpu_profiles:
+      image-batch: 0.9822
+    # the simulation-based decision maker: every 30 s, from the latest cluster state, OpenDC runs the scenarios
+    # (same workers, one to three more, one fewer) and the fewest workers that meet the goal are recommended
+    # (none meets it: the one that comes closest, never a down; at least one idle worker in reserve); it only
+    # records its recommendation in data/<run>/simulator/recommendations.jsonl
+    decide_seconds: 30
+    # with the scale API named here, the up or down it recommends is sent there as an automated decision of the
+    # decider "simulator", and dc-vitro applies it or refuses it by its rules (paused, cooling down after a change,
+    # held after a manual one, the last worker); without it, the decision maker only recommends
+    decide_url: http://api:8000/api/scale
+    # what the decision maker aims for and how it looks ahead (the defaults, written out to tune them)
+    decision:
+      goal_seconds: 120  # a job meets the goal with its result within 120 s of its submission
+      goal_share: 0.95  # 95% of the jobs have to
+      plan_share: 0.97  # a scenario counts as meeting the goal at 97%: a margin for the forecast's errors
+      max_workers: 6
+      max_step_up: 3  # up, up+2, up+3: several workers at once when one is not enough
+      idle_reserve: 1  # one worker that takes jobs is kept idle, so a new job starts at once
+      down_after_seconds: 120  # the workers left must have kept up for 2 minutes before a down
+      forecast: trend  # the level and trend of the arrivals (Holt), flat for the first 2 minutes
+      # how far ahead: dynamic, as far as the situation needs, 2 to 10 minutes: under a load the workers do not
+      # keep up with, until the queue's waits pass 120 s (a short horizon sees a load that cannot last as one
+      # that meets the goal); with a queue they keep up with, until it drains; else 2 minutes
+      horizon: dynamic
+      min_forecast_minutes: 2
+      max_forecast_minutes: 10
+      forecast_minutes: 4  # with horizon: fixed
+      history_minutes: 10  # of arrivals the trend learns from
+      bin_seconds: 30
+      forecast_quantile: 0.8  # plan for a burst: 80% of the time no more jobs arrive than forecast
+      queue_order: fifo  # as Kubernetes starts pending pods; deadline only once the datacenter queues that way

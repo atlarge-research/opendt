@@ -53,6 +53,16 @@ COLUMNS = {
     ],
     "taskExportColumns": ["task_id", "submission_time", "schedule_time", "finish_time"],
 }
+# how each of OpenDC's prefab schedulers weighs the hosts a task fits on (its ComputeSchedulers.kt);
+# Random weighs none
+WEIGHERS = {
+    "Mem": [{"type": "Ram", "multiplier": 1.0}],
+    "CoreMem": [{"type": "CoreRam", "multiplier": 1.0}],
+    "ActiveServers": [{"type": "InstanceCount", "multiplier": -1.0}],
+    "ActiveServersInv": [{"type": "InstanceCount", "multiplier": 1.0}],
+    "ProvisionedCores": [{"type": "VCpu", "multiplier": 1.0}],
+    "Random": [],
+}
 
 
 def experiment(
@@ -63,10 +73,12 @@ def experiment(
     scheduler: str | None = None,
     workload: str = "workload",
     columns: dict | None = None,
+    cpu_allocation_ratio: float | None = None,
 ) -> dict:
     """OpenDC's experiment: the topology.json and the `workload` folder in `inputs`, a sample of the
     `exports` every 150 s into `output`, only the `columns` given (e.g., COLUMNS); without a
-    scheduler, OpenDC's default."""
+    scheduler, OpenDC's default. With a `cpu_allocation_ratio`, a host takes tasks up to that share
+    of its cores (0.8: 1.6 of 2 cores, so one 1-core task), not all of them."""
     export = {"exportInterval": 150, "filesToExport": exports}
     if columns:
         export["computeExportConfig"] = columns
@@ -77,9 +89,35 @@ def experiment(
         "outputFolder": str(output),
         "exportModels": [export],
     }
-    if scheduler:
+    if cpu_allocation_ratio:
+        # the prefabs fix the ratio at 1: the scheduler written out as they build it, with the ratio
+        weighers = WEIGHERS[scheduler or "Mem"]
+        experiment["allocationPolicies"] = [
+            {
+                "type": "filter",
+                "filters": [
+                    {"type": "Compute"},
+                    {"type": "VCpu", "allocationRatio": cpu_allocation_ratio},
+                    {"type": "Ram", "allocationRatio": 1.5},
+                ],
+                "weighers": weighers,
+                # the best host; without weighers (Random), any of all that fit
+                "subsetSize": 1 if weighers else 2**31 - 1,
+            }
+        ]
+    elif scheduler:
         experiment["allocationPolicies"] = [{"type": "prefab", "policyName": scheduler}]
     return experiment
+
+
+def scheduler_of(experiment: dict) -> str:
+    """The scheduler an experiment runs, by its prefab name; without a policy, OpenDC's default."""
+    policies = experiment.get("allocationPolicies")
+    if not policies:
+        return "Mem"
+    if policies[0]["type"] == "prefab":
+        return policies[0]["policyName"]
+    return next(name for name, weighers in WEIGHERS.items() if weighers == policies[0]["weighers"])
 
 
 def cut(task: Task, until: datetime) -> list[Fragment]:
@@ -114,14 +152,17 @@ class OpenDCRunner:
     - Parsing results from output Parquet files
     """
 
-    def __init__(self, opendc_bin_path: Path | None = None) -> None:
-        """Initialize the OpenDC runner."""
+    def __init__(
+        self, opendc_bin_path: Path | None = None, cpu_allocation_ratio: float | None = None
+    ) -> None:
+        """Initialize the OpenDC runner; its runs have the `cpu_allocation_ratio` (`experiment`)."""
         if opendc_bin_path is None:
             opendc_bin_path = Path(
                 "/app/opendc/bin/OpenDCExperimentRunner/bin/OpenDCExperimentRunner"
             )
 
         self.opendc_path = opendc_bin_path
+        self.cpu_allocation_ratio = cpu_allocation_ratio
 
         if not self.opendc_path.exists():
             raise FileNotFoundError(
@@ -210,7 +251,16 @@ class OpenDCRunner:
                 workload_dir.mkdir(parents=True, exist_ok=True)
                 self._create_tasks_parquet(tasks, workload_dir / "tasks.parquet")
                 self._create_fragments_parquet(tasks, workload_dir / "fragments.parquet", until)
-                run = experiment(name, input_dir, output_dir, files, scheduler, name, COLUMNS)
+                run = experiment(
+                    name,
+                    input_dir,
+                    output_dir,
+                    files,
+                    scheduler,
+                    name,
+                    COLUMNS,
+                    self.cpu_allocation_ratio,
+                )
                 (input_dir / file).write_text(json.dumps(run, indent=2))
 
             # Run OpenDC, the runs at once

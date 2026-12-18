@@ -5,6 +5,7 @@ import re
 import build
 import screens
 import steps
+from panels import API, RANGE
 
 
 def test_dashboards_are_built(tmp_path):
@@ -105,3 +106,46 @@ def test_starting_first():
         [first, *_] = board["spec"]["layout"]["spec"]["rows"]
         items = first["spec"]["layout"]["spec"]["items"]
         assert [i["spec"]["element"]["name"] for i in items] == list(screens.STARTING)
+
+
+def test_observed_jobs_and_goal_charts_use_the_dashboard_range():
+    plots = screens.ROWS["Datacenter, observed"]
+    observed = plots["observed"]
+    assert observed["type"] == "timeseries"
+    assert observed["targets"][0]["url"] == f"{API}/api/datacenter" + RANGE
+    assert plots["goal"]["targets"][0]["url"] == f"{API}/api/goal" + RANGE + "&minutes=1&recent=10"
+    assert plots["turnaround"]["targets"][0]["url"] == f"{API}/api/goal/jobs" + RANGE
+
+
+def test_live_overview_can_show_before_the_first_simulation_window():
+    [startup, main, *_] = screens.detailed["spec"]["layout"]["spec"]["rows"]
+    start_if, show_if = [r["spec"]["conditionalRendering"]["spec"] for r in (startup, main)]
+    assert start_if["condition"] == "and"
+    assert show_if["condition"] == "or"
+    assert [r["spec"] for r in show_if["items"]] == [
+        {"variable": "twin", "operator": "notEquals", "value": ""},
+        {"variable": "clock_mode", "operator": "equals", "value": "observed"},
+    ]
+
+
+def test_a_run_with_another_goal_gets_dashboards_of_its_own(tmp_path):
+    """make up builds the screens for a run whose goal is not tiles.yaml's (here 90% within 60 s): the tiles
+    colour by it and the (i) names it; the provisioned JSON stays tiles.yaml's."""
+    import json
+    import os
+    import subprocess
+    import sys
+
+    env = os.environ | {"OPENDT_GOAL_SHARE": "0.9", "OPENDT_GOAL_SECONDS": "60"}
+    subprocess.run([sys.executable, build.__file__, str(tmp_path)], env=env, check=True)
+    overview = json.loads((tmp_path / "overview.json").read_text())
+    goal = overview["spec"]["elements"]["goal-now"]["spec"]["vizConfig"]
+    steps = {
+        o["matcher"]["options"]: [s["value"] for s in p["value"]["steps"]]
+        for o in goal["spec"]["fieldConfig"]["overrides"]
+        for p in o["properties"]
+        if p["id"] == "thresholds"
+    }
+    assert steps["Within goal, so far"] == [None, 0.9] and steps["p95 turnaround [s]"] == [None, 60]
+    assert "at least 90% of the jobs have their result within 60 s" in json.dumps(overview)
+    assert "within 120 s" in (build.OUT / "overview.json").read_text()

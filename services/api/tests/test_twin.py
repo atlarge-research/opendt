@@ -1,14 +1,33 @@
 """What the live twin has computed: its complete windows, the cluster over time, and its current state."""
 
+import json
+
 import pandas as pd
 import pytest
-from api import twin
-from conftest import JOBS, write_window
+from api import levers, twin
+from conftest import JOBS, T0, write_window
 from odt_common.odc_runner import COLUMNS
 
 
 def test_windows(run_dir):
     assert [w.name for w in twin.windows(run_dir)] == ["run_1", "run_2"]
+
+
+def test_restarted_window_numbers_do_not_set_the_clock_back(run_dir):
+    write_window(run_dir, 21, 8, hosts=277, active=[15])
+
+    assert [w.name for w in twin.windows(run_dir)] == ["run_1", "run_21", "run_2"]
+    assert twin.status(run_dir)["twin_time"] == pd.Timestamp("2022-10-06T22:10:00Z")
+
+
+def test_window_counts_after_its_metadata_is_complete(run_dir):
+    metadata = run_dir / "simulator" / "opendc" / "run_3" / "metadata.json"
+    metadata.write_text('{"simulated_time":')
+
+    assert [w.name for w in twin.windows(run_dir)] == ["run_1", "run_2"]
+
+    metadata.write_text(json.dumps({"simulated_time": "2022-10-06T22:15:00Z"}))
+    assert [w.name for w in twin.windows(run_dir)] == ["run_1", "run_2", "run_3"]
 
 
 def test_cluster_slices(run_dir):
@@ -92,24 +111,92 @@ def test_events(run_dir):
     write_window(run_dir, 3, 15, hosts=2770, active=[30], zone_path=twin.CARBON_TRACES["RO"])
     events = twin.events(run_dir)
     assert events["time"].dt.strftime("%H:%M").tolist() == ["22:05", "22:10"]
+    assert events["kind"].tolist() == ["servers", "carbon_zone"]
+    # as a person reads them: how much, and the grid by its country
     assert events["text"].tolist() == [
-        "Hosts 277 SURF-SARA to 2,770 SURF-SARA",
-        "CO₂ zone NL to RO",
+        "Hosts: 277 SURF-SARA → 2,770 SURF-SARA (+900% hosts)",
+        "CO₂ zone: Netherlands (NL) → Romania (RO), the workload runs on another grid",
     ]
     assert events["by"].tolist() == ["Manual", "Manual"]  # the operator's, from the control panel
+
+
+def test_observed_workers_are_no_decision(run_dir):
+    # in vitro, the hosts follow the workers dc-vitro observes; the scale decisions are the decisions
+    write_window(run_dir, 3, 15, hosts=2770, active=[30], zone_path=twin.CARBON_TRACES["RO"])
+    (run_dir / "vitro").mkdir()
+    assert twin.events(run_dir)["kind"].tolist() == ["carbon_zone"]
 
 
 def test_new_r_is_automatic(run_dir):
     write_window(run_dir, 3, 15, hosts=2770, active=[30], r=9.0)
     event = twin.events(run_dir).iloc[-1]
-    assert (event["text"], event["by"]) == ("r 4.0 to 9.0", "Automatic")  # the calibrator's
+    assert (event["text"], event["by"]) == (
+        "Power model r: 4.0 → 9.0, the self-calibrator's best fit to the measured power",
+        "Automatic",  # the calibrator's
+    )
+
+
+def calibrated(run_dir, sweeps):
+    """The calibrator's records: (run, twin time [min after T0], best r, its MAPE, published, MAPE per r)."""
+    folder = run_dir / "calibrator"
+    for n, _, _, _, _, mapes in sweeps:
+        (folder / "opendc" / f"run_{n}").mkdir(parents=True)
+        (folder / "opendc" / f"run_{n}" / "metadata.json").write_text(
+            json.dumps({"run_number": n, "mape_values": mapes})
+        )
+    pd.DataFrame(
+        {
+            "timestamp": [
+                pd.Timestamp(T0, unit="ms", tz="UTC") + pd.Timedelta(minutes=m)
+                for _, m, *_ in sweeps
+            ],
+            "run_number": [n for n, *_ in sweeps],
+            "best_value": [r for _, _, r, *_ in sweeps],
+            "best_mape": [mape for *_, mape, _, _ in sweeps],
+            "topology_changed": [changed for *_, changed, _ in sweeps],
+        }
+    ).to_parquet(folder / "agg_results.parquet")
+
+
+def test_new_r_says_why(run_dir):
+    write_window(run_dir, 3, 15, hosts=2770, active=[30], r=9.0)
+    calibrated(
+        run_dir,
+        [
+            # the sweep that published r = 9; then one after the window, not this decision
+            (1, 12, 9.0, 3.1, True, {"4.00": 12.4, "9.00": 3.1}),
+            (2, 20, 9.0, 2.0, False, {"4.00": 15.0, "9.00": 2.0}),
+        ],
+    )
+    assert twin.events(run_dir)["text"].iloc[-1] == (
+        "Power model r: 4.0 → 9.0, the self-calibrator's best fit to the measured power "
+        "(power error 12.4% → 3.1%)"
+    )
+
+
+def test_new_r_off_the_grid(run_dir):
+    # the r the twin started with is none of the sweep's values: its error is not known
+    write_window(run_dir, 3, 15, hosts=2770, active=[30], r=9.0)
+    calibrated(run_dir, [(1, 12, 9.0, 3.1, True, {"9.00": 3.1})])
+    assert twin.events(run_dir)["text"].iloc[-1].endswith("(power error 3.1%)")
 
 
 def test_scheduler(run_dir):
     write_window(run_dir, 3, 15, hosts=2770, active=[30], scheduler="ActiveServers")
     assert twin.status(run_dir)["scheduler"] == "ActiveServers"
-    # without a scheduler, OpenDC runs Mem
-    assert twin.events(run_dir)["text"].tolist()[-1] == "Scheduler Mem to ActiveServers"
+    # without a scheduler, OpenDC runs Mem; then what the new one prefers
+    assert (
+        twin.events(run_dir)["text"].tolist()[-1]
+        == "Scheduler: Mem → ActiveServers, busiest hosts first, packing jobs"
+    )
+
+
+def test_every_scheduler_is_described():
+    assert set(twin.PLACEMENT) == set(levers.SCHEDULERS)
+
+
+def test_every_zone_has_a_country():
+    assert set(twin.ZONES) == set(twin.CARBON_TRACES)
 
 
 def test_accuracy(run_dir):
@@ -142,6 +229,28 @@ def test_status(run_dir):
 def test_carbon_zone(tmp_path):
     write_window(tmp_path, 1, 5, hosts=277, active=[1], zone_path=twin.CARBON_TRACES["RO"])
     assert twin.status(tmp_path)["carbon_zone"] == "RO"
+
+
+def test_a_topology_without_a_power_source_has_no_zone_and_takes_one():
+    # as dc-vitro builds it from an in-vitro datacenter, where nothing tells the CO2 zone
+    power = {
+        "modelType": "mse",
+        "power": 200,
+        "idlePower": 100,
+        "maxPower": 200,
+        "calibrationFactor": 1,
+    }
+    host = {"name": "cloud0", "count": 1, "cpu": {"coreCount": 2, "coreSpeed": 2400}}
+    host |= {"memory": {"memorySize": 7845}, "cpuPowerModel": power}
+    topology = {"clusters": [{"name": "node9", "hosts": [host]}]}
+
+    assert twin.setup(topology)["carbon_zone"] is None
+    changed = levers.topology(None, topology, zone="RO")
+    assert twin.setup(changed)["carbon_zone"] == "RO"
+
+
+def test_no_measured_power_gives_no_accuracy(run_dir):
+    assert twin.accuracy(run_dir, pd.DataFrame()).empty  # nothing to compare the twin's power with
 
 
 def test_opendc_writes_the_columns_read():

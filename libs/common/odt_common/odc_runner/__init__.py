@@ -8,6 +8,7 @@ from .runner import (
     OpenDCRunner,
     environment,
     experiment,
+    scheduler_of,
 )
 
 __version__ = "0.1.0"
@@ -20,4 +21,5 @@ __all__ = [
     "OpenDCRunner",
     "environment",
     "experiment",
+    "scheduler_of",
 ]

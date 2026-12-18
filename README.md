@@ -63,8 +63,9 @@ opendt/
 
 | Command | Description |
 |---------|-------------|
-| `make up` | Start all services |
+| `make up` | Start all services, replaying the workload (dc-mock) |
 | `make up config=path/to/config.yaml` | Start with custom configuration |
+| `make up config=path/to/config.yaml vitro=true` | Start reading the in-vitro datacenter (dc-vitro) instead of the replayed workload; see `config/example.yaml` |
 | `make down` | Stop all services |
 | `make setup` | Install development dependencies |
 | `make test` | Run tests |
@@ -86,6 +87,7 @@ Run `make help` for the complete list.
 | Service | Description |
 |---------|-------------|
 | [dc-mock](services/dc-mock/README.md) | Replays historical workload and power data |
+| [dc-vitro](services/dc-vitro/README.md) | Reads the in-vitro datacenter, applies its automated scale decisions |
 | [simulator](services/simulator/README.md) | Runs OpenDC simulations |
 | [calibrator](services/calibrator/README.md) | Calibrates topology parameters |
 | [api](services/api/README.md) | REST API for data queries |

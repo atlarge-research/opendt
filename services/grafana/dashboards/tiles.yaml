@@ -14,6 +14,14 @@ ratios:
     whole: tasks_active + tasks_pending
     colors: {0: red, 0.2: orange, 0.99: green}
 
+# The adaptation goal the tiles colour by: green from this share of the jobs within this time [s], red under it. As
+# the simulator's decision policy (simulator.decision.goal_share and goal_seconds) has it by default; the API
+# computes the shares by the configured policy. A run with another goal gets screens of its own (make up builds them
+# into data/<run>/grafana), and the (i) texts name the goal as {share} and {seconds}.
+goal:
+  share: 0.95
+  seconds: 120
+
 # The (i) of a panel, shown on hover, by the panel's name in plots.py.
 info:
   time-box: >-
@@ -36,7 +44,10 @@ info:
   accuracy-group: >-
     The lower the MAPE, the more accurate the prediction (red from 10%, the community-accepted error rate). The
     self-calibrator measures the difference between predictions and actual telemetry, then adjusts r, the
-    calibration parameter of P(u) = P_idle + (P_max - P_idle)(2u - u^r), with u the CPU utilization.
+    calibration parameter of P(u) = P_idle + (P_max - P_idle)(2u - u^r), with u the CPU utilization. On the in-vitro
+    datacenter, which has no power draw to compare, the CPU calibration instead: the cores an image-batch job uses
+    while it runs (its profile), the valid measurements of the last 10 minutes it follows (20 at least, else it stays),
+    its last check (every 5 s at most) and its last update, from the old profile to the new and when.
   power: >-
     Ground truth alongside OpenDT's predictions. When the predicted curve closely tracks the ground truth, the twin
     accurately represents the physical infrastructure; when drift occurs, the operator can identify whether
@@ -47,4 +58,70 @@ info:
     idle.
   decisions: >-
     OpenDT operates autonomously, yet a human can intervene and dictate major decisions; Automatic changes come from
-    the self-calibrator, Manual ones from the operator. The dashed markers on the graphs show the same changes.
+    the self-calibrator (blue), Manual ones from the operator (orange). The dashed markers on the graphs show the
+    same changes, in the same colours.
+  goal-now: >-
+    The adaptation goal on the in-vitro datacenter: at least {share} of the jobs have their result within {seconds} of their
+    submission, the time they wait for a worker included. The share within it over the last 10 minutes and so far
+    (green when it meets the goal, red when not); the turnaround 95% of the jobs stay within (red from {seconds}); the
+    mean wait for a worker; the jobs that missed the goal (a failed job misses it); and the jobs not done yet that
+    are already past {seconds} (red while there is one): late, they missed the goal too, and count as missed now.
+  goal: >-
+    The share of the jobs within the goal over the last 10 minutes (green) and since the start (blue), against the
+    goal's share (red, dashed). Under the red line, the datacenter has too few workers taking jobs for its load.
+  turnaround: >-
+    Each finished job at its completion: its turnaround, from its submission to its result (blue), and the part of it
+    spent waiting for a worker (yellow). A job above the red line missed the goal; a long wait means the job queued.
+    A job not done yet that is already late (orange) shows at the latest cluster state with its age so far, and moves
+    along until it is done.
+  decision-now: >-
+    The decision maker's latest evaluation: what it recommended (same, up, up+2, or down), and what came of it on the
+    datacenter: Applied (the workers changed), Refused (automation paused, cooling down, or held after a manual
+    change), Unchanged (no worker to change), Failed, Kept (a same), or Recommended (only: not sent to the scale API).
+    The workers taking jobs now and recommended, the load the arriving jobs make (in workers), and how far ahead it
+    simulated.
+  scenarios: >-
+    The scenarios of the latest evaluation, each simulated by OpenDC on the same jobs (running, waiting, forecast):
+    its workers, its jobs, and the share of them within the goal. A scenario meets the plan at 97%, a margin over the
+    goal's {share} for what the forecast gets wrong; the one recommended (★) has the fewest workers that meet it.
+  decision-workers: >-
+    The workers taking jobs (green) and those the decision maker recommended (blue, dashed) at each evaluation; the
+    load (orange) is the workers the arriving jobs keep busy. A recommendation above the workers taking jobs is an up.
+  decision-shares: >-
+    The share of jobs within the goal each scenario reached at every evaluation, against the plan's share (red,
+    dashed): when the same falls under the line and an up reaches it, an up is recommended; a down only while it
+    stays above it, and the workers left have kept up with the arriving jobs for 2 minutes.
+  decision-log: >-
+    Every up and down the decision maker recommended, latest first: from how many workers to how many, what came of
+    it (the workers it changed, or why not), and its whole reason, with each scenario's share within the goal. The
+    decision maker evaluates every 30 s, so the same recommendation often comes again (e.g., a down refused while
+    cooling down): such a run is one line, with when it started, until when, and how many times.
+  usage-now: >-
+    How the in-vitro datacenter's workers are used: the share of the workers taking jobs that are busy (a job placed
+    on them, waiting or running), now, over the last 10 minutes and so far, weighted by time; the workers busy and
+    idle now; and the worker-minutes idle so far, capacity paid for and not used. A usage near 100% leaves no worker
+    for the next job, which then waits; a low one is a datacenter with more workers than its jobs need.
+  usage: >-
+    The workers taking jobs, stacked: busy (green) and idle (orange), the mean per minute; and those cordoned but
+    still finishing a job (draining, blue). The top of the stack is the workers the decision maker keeps open.
+  usage-share: >-
+    The share of the workers taking jobs that are busy, per minute. Compare it with the jobs within the goal: when it
+    stays near 100%, jobs queue and miss the goal; when it is low, workers are idle.
+  usage-workers: >-
+    Each worker: its state now (busy, idle, draining, cordoned, or not ready) and since when, its jobs, and so far its
+    minutes busy and idle while it took jobs, and its usage.
+  cpu-now: >-
+    The CPU profile an image-batch job is simulated with now, the valid CPU measurements of the last 10 minutes (it
+    changes only with 20 at least: their total CPU time over their total run time), its last check (every 5 s at
+    most), and its last update (a check that leaves it as it was is none). Then, over the jobs completed in the
+    interval shown and matched by their Kubernetes Job's uid: the jobs with both values, their measured CPU time (in
+    the job's own container, by dc-vitro) and their modeled CPU seconds (the profile the job was simulated with times
+    its measured run time), and how far modeled is from measured. A job without a measurement counts on neither side.
+  cpu-profile: >-
+    The CPU profile of an image-batch job over time: a step at each update, from the old value to the new.
+  cpu-jobs: >-
+    Each completed job at its completion: its CPU time as measured in its container (green) and its modeled CPU seconds
+    (blue), the profile it was simulated with times the same run time as measured.
+  cpu-table: >-
+    The completed jobs, latest first: the Kubernetes Job's uid, OpenDC's task and the observer's (numbered apart), the
+    run time measured, the CPU time measured and modeled over it, and their difference. Without a measurement, empty.

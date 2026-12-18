@@ -14,7 +14,7 @@ STEPS = [
 TIPS = [
     "Click a box on top (Datacenter, Grid, Twin, Self-calibrator) to change the twin; nothing changes before Apply.",
     "A change pulses, old → new, until the twin follows it.",
-    "Hover the triangle under a dashed line, on a plot, to see the decision it marks.",
+    "Hover the triangle under a dashed line, on a plot, to see the decision it marks: blue the self-calibrator's, orange the operator's.",
     "Week, Day, and 6 h set how much of the trace the plots show.",
     "☰ Plots picks the plots the Dashboard shows.",
     "☀ and ☾, next to the twin's time, switch between the light and the dark theme.",
