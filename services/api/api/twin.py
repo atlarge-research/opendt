@@ -1,7 +1,9 @@
 """What the live twin has computed so far, read from its windows of operation.
 
 Every window (simulator/opendc/run_<N>/) re-simulates the trace from the start with the topology of that moment;
-metadata.json is written last, so a window without it is still running.
+metadata.json is written last, so a window without it is still running. On a live run, a window after a scale
+change (changed.json) simulates only the jobs the cluster had not finished by then: the others keep the result of
+the last window before it (kept).
 """
 
 import json
@@ -176,6 +178,9 @@ def cluster_slice(window: Path, start: pd.Timestamp, end: pd.Timestamp) -> pd.Da
     ).join(hosts.groupby(["timestamp", "bucket"], observed=False).size().unstack())
     power = read(window, "powerSource", ("energy_usage", "carbon_emission"), start, end)
     service = read(window, "service", SERVICE, start, end)
+    # the jobs finished before a scale change, which the window no longer simulates, as the window before ran them
+    done = np.sort(kept(window)["finish"].to_numpy())
+    service["tasks_completed"] += np.searchsorted(done, service["timestamp"].to_numpy(), "right")
     return service.merge(per_time.reset_index(), on="timestamp").merge(power, on="timestamp")
 
 
@@ -220,13 +225,29 @@ def job_times(window: Path) -> pd.DataFrame:
 
 
 @cache
+def kept(window: Path) -> pd.DataFrame:
+    """The jobs the cluster finished before the last scale change, which the window does not simulate: with
+    the times of the last window before the change (and of the changes before it); none on a replay."""
+    changed = window / "changed.json"
+    if not changed.exists():
+        return job_times(window).iloc[:0]
+    earlier = every_job(window.parent / json.loads(changed.read_text())["before"])
+    return earlier[~earlier["task_id"].isin(job_times(window)["task_id"])]
+
+
+def every_job(window: Path) -> pd.DataFrame:
+    """The jobs the window simulates and those it keeps from before a scale change."""
+    return pd.concat([job_times(window), kept(window)], ignore_index=True)
+
+
+@cache
 def window_scheduling(window: Path, start: pd.Timestamp, end: pd.Timestamp) -> dict:
-    jobs = job_times(window)
+    jobs = every_job(window)
     started = jobs["start"].between(start, end, "right")
     waited = (jobs["start"] - jobs["submit"]).dt.total_seconds() / 60
     return {
         "timestamp": end,
-        "completion_h": (jobs["finish"].max() - end).total_seconds() / 3600,
+        "completion_h": (job_times(window)["finish"].max() - end).total_seconds() / 3600,
         "queue_median_min": waited[started].median(),
         # of all the jobs started by the end of the window
         "started_in_10_min_pct": (waited[jobs["start"] <= end] <= 10).mean() * 100,
@@ -242,7 +263,7 @@ def scheduling(run_dir: Path) -> pd.DataFrame:
 
 def arrivals(run_dir: Path) -> pd.DataFrame:
     """Jobs submitted per hour so far, from the trace."""
-    submitted = job_times(windows(run_dir)[-1]).resample("h", on="submit").size()
+    submitted = every_job(windows(run_dir)[-1]).resample("h", on="submit").size()
     return submitted.rename_axis("timestamp").rename("jobs").reset_index()
 
 

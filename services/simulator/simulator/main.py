@@ -226,6 +226,17 @@ class SimulationService:
             self.output_base_dir / "opendc", self.result_processor.last_processed_time
         )
         self.task_accumulator.last_simulation_time = last_window
+        # a live run: when the cluster finished each job, the latest time seen, and the last scale change
+        self.completed_at: dict[int, datetime] = {}
+        self.clock: datetime | None = None
+        self.changed_at: datetime | None = None
+        self.last_window: str | None = (
+            None  # the folder of the last window, and of the last before the change
+        )
+        self.before: str | None = None
+        self.last_ids: set[int] = set()  # the jobs of the last window
+        # the jobs finished before a scale change, kept by a window before it
+        self.left_out: set[int] = set()
         self.resuming = last_window is not None
         self.replay_until: dict[
             TopicPartition, int
@@ -256,6 +267,11 @@ class SimulationService:
             # Resume on the previous time grid, without waiting for a heartbeat for each elapsed window.
             elapsed_windows = (heartbeat_time - end) // self.simulation_frequency
             end += elapsed_windows * self.simulation_frequency
+        if self.changed_at:
+            # the jobs the cluster finished before a scale change keep the result of a window before it
+            tasks = [t for t in tasks if t.id not in self.left_out]
+            if not tasks:
+                return
         topology = self.simulated_topology
         while True:
             self.run_number += 1
@@ -265,6 +281,10 @@ class SimulationService:
             except FileExistsError:
                 continue
             break
+        if self.changed_at:
+            # what the API keeps of the jobs left out: the window before the change ran them
+            changed = {"at": self.changed_at.isoformat(), "before": self.before}
+            (run_dir / "changed.json").write_text(json.dumps(changed))
         cached = self.result_cache.can_reuse(topology, self.scheduler, len(tasks), end)
         if cached:
             self._reuse(self.result_cache.last_run_dir, run_dir, end)
@@ -297,12 +317,17 @@ class SimulationService:
             logger.error(f"Failed to process simulation results: {e}", exc_info=True)
         self.task_accumulator.last_simulation_time = end
         self.resuming = False
+        self.last_window = run_dir.name
+        self.last_ids = {t.id for t in tasks}
 
     def _reuse(self, cached: Path, run_dir: Path, end: datetime) -> None:
         """The run of the window before, copied for this window; its metadata.json, with this
         window's time, written last, as a run with metadata.json counts as complete."""
         shutil.copytree(
-            cached, run_dir, ignore=shutil.ignore_patterns("metadata.json"), dirs_exist_ok=True
+            cached,
+            run_dir,
+            ignore=shutil.ignore_patterns("metadata.json", "changed.json"),
+            dirs_exist_ok=True,
         )
         metadata = json.loads((cached / "metadata.json").read_text())
         metadata["run_number"] = self.run_number
@@ -330,6 +355,7 @@ class SimulationService:
             self.task_accumulator.add_task(task)
         elif message_type == "heartbeat":
             heartbeat_time = datetime.fromisoformat(message_data["timestamp"])
+            self.clock = max(self.clock or heartbeat_time, heartbeat_time)
             self.calibrator.calibrate(heartbeat_time)
             if self.task_accumulator.should_simulate(heartbeat_time, self.simulation_frequency):
                 for records in self.changes.poll(timeout_ms=100).values():
@@ -343,7 +369,10 @@ class SimulationService:
         """A task of dc.workload, its job's name, and its kind with a CPU profile; only the simulation takes the
         profile: the workload on Kafka keeps what was measured."""
         task = Task(**message_data["task"])
-        name = (message_data.get("source") or {}).get("job_name") or ""
+        source = message_data.get("source") or {}
+        if completed := source.get("completion_time"):
+            self.completed_at[task.id] = datetime.fromisoformat(completed)
+        name = source.get("job_name") or ""
         kind = next((kind for kind in self.cpu_profiles if name.startswith(f"{kind}-")), None)
         if kind and task.cpu_count:
             task = profiled(task, self.cpu_profiles[kind])
@@ -377,6 +406,9 @@ class SimulationService:
                 for message in records:
                     self.process_message(message)
         if stamp := message_data.get("timestamp"):
+            self.clock = max(
+                self.clock or datetime.fromisoformat(stamp), datetime.fromisoformat(stamp)
+            )
             self.calibrator.calibrate(datetime.fromisoformat(stamp))
         record = self.decision.observe(message_data, self.simulated_topology, self.scheduler)
         if record and self.decide_url and record["recommended"] in ("up", "down"):
@@ -425,8 +457,26 @@ class SimulationService:
             logger.info("Initialized simulated topology from real topology")
 
     def _process_topology_update_message(self, message_data: dict[str, Any]) -> None:
-        """A new simulated topology (a Topology, not a TopologySnapshot)."""
-        self.simulated_topology = Topology(**message_data)
+        """A new simulated topology (a Topology, not a TopologySnapshot). On a live run (its jobs have the
+        time the cluster finished them), a new one is a scale change at the latest time seen: the windows
+        after it simulate only the jobs not finished by then. A replay's is a what-if over the whole trace."""
+        new = Topology(**message_data)
+        # a change before the first window leaves nothing out: no window has the jobs' results yet
+        if (
+            self.completed_at
+            and self.clock
+            and self.last_window
+            and self.simulated_topology not in (None, new)
+        ):
+            self.changed_at, self.before = self.clock, self.last_window
+            # of the last window's jobs, those done by now; a job no window had yet stays in
+            self.left_out |= {
+                i for i in self.last_ids if self.completed_at.get(i, self.clock) < self.clock
+            }
+            logger.info(
+                f"Scale change at {self.clock.isoformat()}: the jobs finished before it keep their result"
+            )
+        self.simulated_topology = new
         logger.info(f"Simulated topology: {self.simulated_topology.total_host_count()} hosts")
 
     def _process_config_event(self, message_data: dict[str, Any]) -> None:
