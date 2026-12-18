@@ -179,12 +179,17 @@ def horizon(
     return min(max(ahead, least), most), why
 
 
-def needed(arrivals: dict[str, int], run_times: dict[str, float]) -> float:
+def needed(
+    arrivals: dict[str, int], run_times: dict[str, float], slots: dict[str, int] | None = None
+) -> float:
     """The workers the arriving jobs keep busy: the jobs of each kind submitted in the last ARRIVALS_WINDOW,
-    arriving at that rate, each holding a worker for its run time and BETWEEN_JOBS. N workers keep up with
-    them while it is at most N: their capacity, N / (run time + BETWEEN_JOBS), is at least the arrival rate."""
+    arriving at that rate, each holding one of a worker's `slots` for that kind (1 without) for its run time
+    and BETWEEN_JOBS. N workers keep up with them while it is at most N."""
     window = ARRIVALS_WINDOW.total_seconds()
-    return sum(n / window * (run_times[k] + BETWEEN_JOBS) for k, n in arrivals.items())
+    slots = slots or {}
+    return sum(
+        n / window * (run_times[k] + BETWEEN_JOBS) / slots.get(k, 1) for k, n in arrivals.items()
+    )
 
 
 def share(turnarounds: list[float], goal_seconds: float = GOAL_SECONDS) -> float:
@@ -380,7 +385,13 @@ class DecisionMaker:
             reason = f"no completed {', '.join(unknown)} job yet to take a run time from"
             return record | {"scenarios": [], "recommended": None, "reason": reason}
         median = {k: statistics.median(self.run_times[k]) for k in sorted(kinds)}
-        need = needed(arrivals, median)
+        # the jobs of a kind a worker runs at once, as OpenDC places them: its cores at the allocation ratio
+        # over the CPUs a job asks (1 on 2-CPU workers, 4 on 5-core ones)
+        cores = topology.clusters[0].hosts[0].cpu.coreCount * (
+            self.runner.cpu_allocation_ratio or 1
+        )
+        slots = {k: max(1, math.floor(cores / self.asked.get(k, (1, 1))[0] + 1e-9)) for k in kinds}
+        need = needed(arrivals, median, slots)
 
         def here(job: dict, seconds: float, worker: str | None = None) -> Job:
             age = (now - datetime.fromisoformat(job["creation_time"])).total_seconds()
@@ -411,10 +422,16 @@ class DecisionMaker:
             methods.add(method)
         # the workers the jobs expected over the least horizon keep busy, and the work queued now
         load = sum(
-            sum(per_bin[: bins["least"]]) / (bins["least"] * width) * (median[k] + BETWEEN_JOBS)
+            sum(per_bin[: bins["least"]])
+            / (bins["least"] * width)
+            * (median[k] + BETWEEN_JOBS)
+            / slots[k]
             for k, per_bin in per_kind.items()
         )
-        backlog = sum(median[kind(job["job_name"])] + BETWEEN_JOBS for job in waiting)
+        backlog = sum(
+            (median[kind(job["job_name"])] + BETWEEN_JOBS) / slots[kind(job["job_name"])]
+            for job in waiting
+        )
         if policy.horizon == "dynamic":
             seconds, why = horizon(
                 load,

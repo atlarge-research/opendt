@@ -905,3 +905,18 @@ def test_a_scenario_without_its_task_export_fails_alone(tmp_path):
     assert made.turnarounds("same", ["cloud0"], [], NOW, topology("cloud0"), None) == []
     record = made.observe(state(["cloud0"], waiting=waiting), topology("cloud0"))
     assert record is not None and record["reason"] == "OpenDC failed on a scenario"
+
+
+def test_on_workers_that_run_several_jobs_the_need_counts_their_slots(tmp_path):
+    """Continuum's reference workers have 5 cores: at OpenDC's allocation ratio of 0.8, four 1-CPU jobs fit on
+    one. Four jobs on 1 of 4 workers then need about 1.05 workers, not 4.2, and a down is offered."""
+    made = maker(tmp_path, run_time=123, opendc=False, workers=4)
+    made.turnarounds = lambda *_: [1.0]
+    names = ["cloud0", "cloud1", "cloud2", "cloud3"]
+    five = topology(*names)
+    for host in five.clusters[0].hosts:
+        host.cpu.coreCount = 5
+    running = [job(n, 20, 10, "cloud0") for n in "abcd"]
+    record = made.observe(state(names, running=running), five, None)
+    assert record["workers_needed"] == pytest.approx(1.05)
+    assert "down" in [s["action"] for s in record["scenarios"]]
