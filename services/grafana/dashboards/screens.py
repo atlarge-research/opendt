@@ -120,6 +120,16 @@ CALIBRATED = {
     "Twin accuracy": when("cpu", "notEquals", "on"),
     "CPU calibration": when("cpu", "equals", "on"),
 }
+# the rows of the in-vitro datacenter, which a replayed workload has no data for: on a live run only
+LIVE = when("clock_mode", "equals", "observed")
+LIVE_ROWS = (
+    "Datacenter, observed",
+    "Worker usage",
+    "Decision maker",
+    "Decision maker's recommendations",
+)
+# what shows a row other than its plots: the calibration of the twin, or a live run
+RULES = CALIBRATED | dict.fromkeys(LIVE_ROWS, LIVE)
 
 
 def listed(title):
@@ -143,11 +153,11 @@ detailed = screen(
         *[(name, GROUPS[name], *place) for name, *place in side_by_side(list(GROUPS), 8, 0, 16, 6)],
     ],
     rows=[
-        # a row shows while one of its plots is not hidden; a calibration's, on the twins that have it
+        # a row shows while one of its plots is not hidden; a calibration's or a live one's, on the twins that have it
         row(
             title,
             auto([(key, picked(key)) for key in plots], len(plots)),
-            shown=CALIBRATED.get(title, picked(*plots)),
+            shown=RULES.get(title, picked(*plots)),
         )
         for title, plots in ROWS.items()
     ],

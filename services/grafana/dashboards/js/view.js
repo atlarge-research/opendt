@@ -34,7 +34,9 @@ context.element.querySelectorAll('[data-var]').forEach((choice) => {
 });
 const params = address.getSearchObject();
 const { from, to, odtReplayRange } = params;
-const explicitRange = ['from', 'to', 'time'].some((key) => key in params);
+// Grafana writes the default range (the trace's week) into the address on load: no range the user chose
+const wholeWeek = instant(from) === instant(week.from) && instant(to) === instant(week.to);
+const explicitRange = ['from', 'to', 'time'].some((key) => key in params) && !wholeWeek;
 // Remember the exact replay preset we set. A user zoom or dates in a plain link don't follow the replay clock.
 const followsReplay = odtReplayRange === rangeKey(from, to);
 const advance = followsReplay && (live || clock > instant(to));

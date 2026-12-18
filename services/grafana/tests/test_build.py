@@ -149,3 +149,83 @@ def test_a_run_with_another_goal_gets_dashboards_of_its_own(tmp_path):
     assert steps["Within goal, so far"] == [None, 0.9] and steps["p95 turnaround [s]"] == [None, 60]
     assert "at least 90% of the jobs have their result within 60 s" in json.dumps(overview)
     assert "within 120 s" in (build.OUT / "overview.json").read_text()
+
+
+LIVE_ROWS = (
+    "Datacenter, observed",
+    "Worker usage",
+    "Decision maker",
+    "Decision maker's recommendations",
+)
+
+
+def test_a_replay_shows_neither_the_live_rows_nor_an_empty_range():
+    """A replayed workload opens on the trace's week, not on the real clock's last 24 hours; the rows of the
+    in-vitro datacenter show only on a live run (clock_mode observed)."""
+    from panels import WEEK
+
+    for board in (screens.detailed, screens.topology, screens.tutorial):
+        times = board["spec"]["timeSettings"]
+        assert (times["from"], times["to"]) == (WEEK["from"], WEEK["to"])
+    rows = {
+        r["spec"]["title"]: r["spec"] for r in screens.detailed["spec"]["layout"]["spec"]["rows"]
+    }
+    live = {"variable": "clock_mode", "operator": "equals", "value": "observed"}
+    for title in LIVE_ROWS:
+        items = rows[title]["conditionalRendering"]["spec"]["items"]
+        assert [i["spec"] for i in items] == [live], title
+    for title in ("Performance", "Twin accuracy"):
+        items = rows[title]["conditionalRendering"]["spec"]["items"]
+        assert live not in [i["spec"] for i in items], title
+
+
+def view(params, clock_mode, now):
+    """The range view.js sets on a screen opened with the address's `params`, at the twin's (or the live
+    clock's) time `now`, with Day chosen: the changes it makes to the address."""
+    import json
+    import shutil
+    import subprocess
+
+    import pytest
+    from form import JS
+    from panels import WEEK
+
+    if not shutil.which("node"):
+        pytest.skip("node is not installed")
+    stubs = f"""
+const week = {json.dumps(WEEK)}; const light = false; const theme = () => {{}};
+const sessionStorage = {{ getItem: () => null }}; const localStorage = {{ setItem: () => {{}} }};
+const _made = [];
+const _time = {{ dataset: {{ clockMode: {json.dumps(clock_mode)}, displayTime: {json.dumps(now)},
+  time: {json.dumps(now)} }}, textContent: '' }};
+const context = {{
+  element: {{ querySelector: (s) => (s === '[data-time]' ? _time : s === '.theme' ? {{}} : null),
+    querySelectorAll: () => [] }},
+  grafana: {{ replaceVariables: (v) => (v === '$window' ? 'day' : ''),
+    locationService: {{ getSearchObject: () => ({json.dumps(params)}), partial: (c) => _made.push(c) }} }},
+}};
+"""
+    code = (
+        stubs
+        + (JS / "view.js").read_text()
+        + "\nconsole.log(JSON.stringify(Object.assign({}, ..._made)));"
+    )
+    return json.loads(
+        subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout
+    )
+
+
+def test_a_screen_opened_on_the_default_range_moves_to_its_day():
+    """Grafana writes the dashboard's default range (the trace's week) into the address on load: a replay then
+    shows the twin's last day, a live run the real clock's last 24 hours. A range the user chose stays."""
+    from datetime import datetime
+
+    from panels import WEEK
+
+    default = {"from": WEEK["from"], "to": WEEK["to"], "kiosk": ""}
+    replay = view(default, "simulated", "2022-10-08T12:34:00Z")
+    to = datetime.fromisoformat("2022-10-08T13:00:00+00:00").timestamp() * 1000
+    assert (replay["from"], replay["to"]) == (to - 24 * 3600 * 1000, to)
+    assert (view(default, "observed", "2026-12-18T12:34:00Z")["from"]) == "now-24h"
+    zoomed = {"from": "1665100000000", "to": "1665110000000", "kiosk": ""}
+    assert "from" not in view(zoomed, "simulated", "2022-10-08T12:34:00Z")
