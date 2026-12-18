@@ -229,3 +229,45 @@ def test_a_screen_opened_on_the_default_range_moves_to_its_day():
     assert (view(default, "observed", "2026-12-18T12:34:00Z")["from"]) == "now-24h"
     zoomed = {"from": "1665100000000", "to": "1665110000000", "kiosk": ""}
     assert "from" not in view(zoomed, "simulated", "2022-10-08T12:34:00Z")
+
+
+def test_a_live_run_offers_no_lever_that_changes_its_topology():
+    """On a live run (clock_mode observed), the topology is the cluster's: no Hosts or CO₂ zone lever, no editing
+    of the Topology table, and no Tutorial step, which would set 277 hosts and zone NL on opening."""
+    live = {"variable": "clock_mode", "operator": "equals", "value": "observed"}
+    replay = {**live, "operator": "notEquals"}
+
+    def rules(row):
+        return [i["spec"] for i in row["spec"]["conditionalRendering"]["spec"]["items"]]
+
+    levers = screens.detailed["spec"]["elements"]
+    datacenter = levers["lever-datacenter"]["spec"]["vizConfig"]["spec"]["options"]["content"]
+    assert (
+        '<p data-name="Hosts" class="replay">' in datacenter
+        and 'data-clock="{{clock_mode}}"' in datacenter
+    )
+    grid = levers["lever-grid"]["spec"]["vizConfig"]["spec"]["options"]["content"]
+    assert '<div class="lever replay"' in grid
+    rows = screens.topology["spec"]["layout"]["spec"]["rows"]
+    elements = screens.topology["spec"]["elements"]
+
+    def names(row):
+        return [i["spec"]["element"]["name"] for i in row["spec"]["layout"]["spec"]["items"]]
+
+    [edited] = [r for r in rows if "datacenter" in names(r)]
+    [seen] = [r for r in rows if "datacenter-seen" in names(r)]
+    assert replay in rules(edited) and rules(seen) == [live]
+    table = elements["datacenter-seen"]["spec"]["vizConfig"]["spec"]["options"]["tables"][0]
+    assert not table["addRow"]["enabled"] and not table["deleteRow"]["enabled"]
+    assert not any(item["edit"]["enabled"] for item in table["items"])
+    steps = [
+        r
+        for r in screens.tutorial["spec"]["layout"]["spec"]["rows"]
+        if r["spec"]["conditionalRendering"]
+    ]
+    slides = [
+        r
+        for r in steps
+        if {"variable": "step", "operator": "equals"}.items() <= rules(r)[0].items()
+    ]
+    assert slides and all(replay in rules(r) for r in slides)

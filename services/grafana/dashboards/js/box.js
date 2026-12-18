@@ -37,7 +37,7 @@ const open = () => {
   big.className = 'opendt-lever';
   big.style.cssText = 'left: ' + (left + scrollX) + 'px; top: ' + (top + scrollY) + 'px; width: ' + width + 'px';
   big.innerHTML =
-    rows.map((row) => '<small>' + row.dataset.name + '</small><div>' + [...row.querySelectorAll('[data-key]')].map((l) => edit(l, draft)).join('to') + '</div>').join('') +
+    rows.filter((row) => getComputedStyle(row).display !== 'none').map((row) => '<small>' + row.dataset.name + '</small><div>' + [...row.querySelectorAll('[data-key]')].map((l) => edit(l, draft)).join('to') + '</div>').join('') +
     '<div><button class="apply">Apply</button><button class="cancel">Cancel</button></div>';
   big.oninput = ({ target }) => (draft[target.dataset.key] = target.value);
   big.onclick = async ({ target }) => {

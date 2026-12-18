@@ -1,5 +1,7 @@
 """The screens: each panel and its place, (name, panel, x, y, width, height) on a 24-column grid."""
 
+import copy
+
 import steps
 from form import (
     CALIBRATION,
@@ -64,10 +66,11 @@ LEVERS = {
         "Datacenter",
         [("Hosts", [HOSTS]), ("Scheduler", [SCHEDULER])],
         link=("Infrastructure →", "opendt-topology"),
+        replay=["Hosts"],
     ),
     # the in-vitro datacenter itself: a worker cordoned or uncordoned, one at a time
     "lever-workers": scaler(),
-    "lever-grid": group("Grid", [("CO₂ zone", [ZONE])]),
+    "lever-grid": group("Grid", [("CO₂ zone", [ZONE])], replay=True),
     "lever-twin": group(
         "Twin", [("Speed", [SPEED]), ("Calibration", [CALIBRATION])], power=["Calibration"]
     ),
@@ -178,16 +181,41 @@ detailed = screen(
     ],
 )
 
+# a live run's datacenter is its cluster's, which dc-vitro sends: shown, not edited
+SEEN = copy.deepcopy(datacenter)
+for table in SEEN["options"]["tables"]:
+    table["addRow"]["enabled"] = table["deleteRow"]["enabled"] = False
+    for item in table["items"]:
+        item["edit"]["enabled"] = item["newRowEdit"]["enabled"] = False
+REPLAY = all_of(when("twin", "notEquals", ""), when("clock_mode", "notEquals", "observed"))
 topology = screen(
     "opendt-topology",
     "OpenDT, topology",
-    [
-        ("datacenter", datacenter, 0, 0, 24, 6),
-        ("hosts-topology", hosts, 0, 6, 9, 10),  # about 3:2, by the racks it shows
-        ("racks", racks, 9, 6, 15, 10),
-        ("cpus", cpus, 0, 16, 12, 13),  # the nine shipped CPU prefabs, and a few more
-        ("gpus", gpus, 12, 16, 12, 13),
+    [],
+    rows=[
+        row("", grid([("datacenter", 0, 0, 24, 6)]), shown=REPLAY),
+        row("", grid([("datacenter-seen", 0, 0, 24, 6)]), shown=LIVE),
+        row(
+            "",
+            grid(
+                [
+                    ("hosts-topology", 0, 0, 9, 10),  # about 3:2, by the racks it shows
+                    ("racks", 9, 0, 15, 10),
+                    ("cpus", 0, 10, 12, 13),  # the nine shipped CPU prefabs, and a few more
+                    ("gpus", 12, 10, 12, 13),
+                ]
+            ),
+            shown=any_of(when("twin", "notEquals", ""), LIVE),
+        ),
     ],
+    panels={
+        "datacenter": datacenter,
+        "datacenter-seen": SEEN,
+        "hosts-topology": hosts,
+        "racks": racks,
+        "cpus": cpus,
+        "gpus": gpus,
+    },
     period=False,
 )
 
@@ -227,7 +255,12 @@ def slide(value, step):
                 *plots,
             ]
         ),
-        shown=all_of(when("step", "equals", value), when("twin", "notEquals", "")),
+        # not on a live run: opening a step sets the twin's hosts and zone
+        shown=all_of(
+            when("step", "equals", value),
+            when("twin", "notEquals", ""),
+            when("clock_mode", "notEquals", "observed"),
+        ),
     )
 
 
@@ -243,6 +276,7 @@ tutorial = dashboard(
     [STARTUP, *(slide(value, step) for value, step, _ in steps.SLIDES)],
     [
         TWIN,
+        CLOCK_MODE,
         custom("period", "Interval", PERIODS, current="day"),
         custom("step", "Step", [value for value, *_ in steps.SLIDES], current="1"),
     ],

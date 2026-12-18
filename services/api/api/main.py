@@ -628,7 +628,10 @@ def configure(setting: str, value) -> None:
 
 
 def send_topology(**change) -> None:
-    """A new simulated topology to the simulator, built on the one sent last; 422 if the twin cannot run it."""
+    """A new simulated topology to the simulator, built on the one sent last; 422 if the twin cannot run it, 409 on
+    a live run, whose topology is its cluster's (dc-vitro sends it with PUT /api/topology)."""
+    if (run_dir() / "vitro").is_dir():
+        raise HTTPException(status_code=409, detail="A live run's topology is its cluster's")
     latest = twin.topology(twin.windows(twin_run())[-1])
     try:
         app.state.topology = levers.topology(app.state.topology, latest, **change)

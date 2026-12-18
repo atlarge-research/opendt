@@ -50,6 +50,8 @@ if (Object.keys(changes).length) address.partial(changes, true);
 const last = sessionStorage.getItem('opendt-step');
 const tutorial = context.element.querySelector('[data-href^="/d/opendt-tutorial"]');
 if (last && tutorial) tutorial.href += '&var-step=' + last;
+// a live run has no Tutorial: its steps set the twin's hosts and zone, which are the cluster's
+if (live && tutorial) tutorial.remove();
 // ☀ or ☾, next to the twin's time: the other theme, kept in this browser (light and theme: grafana.js)
 const toggle = context.element.querySelector('.theme');
 toggle.textContent = light ? '☾' : '☀';

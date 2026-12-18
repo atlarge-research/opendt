@@ -90,6 +90,19 @@ def test_no_last_row(api):
     assert refused.value.status_code == 422 and not api
 
 
+def test_a_live_run_keeps_the_topology_of_its_cluster(api, run_dir):
+    """On a live run (a vitro folder), dc-vitro sends the twin its cluster's topology: Hosts and the Topology
+    table answer 409 and publish none."""
+    (run_dir / "vitro").mkdir()
+    for change in (
+        lambda: main.control(levers.Control(hosts=277)),
+        lambda: main.edit_hosts(hosts.Row(id=1, count=138)),
+    ):
+        with pytest.raises(HTTPException) as refused:
+            change()
+        assert refused.value.status_code == 409 and not api
+
+
 def test_control_speed(api):
     main.control(levers.Control(speed_factor=300))
     [(topic, message, key)] = api
