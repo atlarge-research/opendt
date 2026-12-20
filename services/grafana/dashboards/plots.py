@@ -971,8 +971,9 @@ GROUPS = {
         POWER,
         WATTS,
         [  # in the colours of their lines
-            override("Ground truth", color={"mode": "fixed", "fixedColor": GREY}),
+            override("Ground truth", color={"mode": "fixed", "fixedColor": GREY}, noValue="N/A"),
             override("OpenDT", color={"mode": "fixed", "fixedColor": GREEN}),
+            override("Gap", noValue="N/A"),  # nothing measured on a live run
         ],
         [*KW, ("(simulated_power - actual_power)/1000", "Gap")],
         hide=["actual_power", "simulated_power"],

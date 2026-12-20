@@ -32,12 +32,14 @@ def test_plots_show_until_hidden():
     shown = {k for row, plots in screens.ROWS.items() if row in screens.SHOWN for k in plots}
     assert hidden["current"]["value"] == ["none", *(k for k in pickable if k not in shown)]
     for item in items:
-        [rule] = item["conditionalRendering"]["spec"]["items"]
+        rule, *rest = item["conditionalRendering"]["spec"]["items"]
         assert rule["spec"] == {
             "variable": "hidden",
             "operator": "notEquals",
             "value": item["element"]["name"],
         }
+        # a CO₂ plot also hides on a live run
+        assert bool(rest) == (item["element"]["name"] in screens.CO2_PLOTS)
 
 
 def test_steps_are_known():
@@ -118,12 +120,17 @@ def test_observed_jobs_and_goal_charts_use_the_dashboard_range():
 
 
 def test_live_overview_can_show_before_the_first_simulation_window():
-    [startup, main, *_] = screens.detailed["spec"]["layout"]["spec"]["rows"]
-    start_if, show_if = [r["spec"]["conditionalRendering"]["spec"] for r in (startup, main)]
+    [startup, replayed, live, *_] = screens.detailed["spec"]["layout"]["spec"]["rows"]
+    start_if, replay_if, live_if = [
+        r["spec"]["conditionalRendering"]["spec"] for r in (startup, replayed, live)
+    ]
     assert start_if["condition"] == "and"
-    assert show_if["condition"] == "or"
-    assert [r["spec"] for r in show_if["items"]] == [
+    assert [r["spec"] for r in replay_if["items"]] == [
         {"variable": "twin", "operator": "notEquals", "value": ""},
+        {"variable": "clock_mode", "operator": "notEquals", "value": "observed"},
+    ]
+    # the twin's time is not needed: the live row shows before the first window
+    assert [r["spec"] for r in live_if["items"]] == [
         {"variable": "clock_mode", "operator": "equals", "value": "observed"},
     ]
 
@@ -271,3 +278,40 @@ def test_a_live_run_offers_no_lever_that_changes_its_topology():
         if {"variable": "step", "operator": "equals"}.items() <= rules(r)[0].items()
     ]
     assert slides and all(replay in rules(r) for r in slides)
+
+
+def test_a_live_run_shows_its_power_as_estimated_and_no_co2():
+    """On a live run nothing measures power: the Power panel says OpenDT's values are estimates from the YAML
+    config's idle_power and max_power, Ground truth and Gap show N/A, and the CO₂ panels are hidden, as a live run
+    has no carbon trace. A replay keeps its power and CO₂ panels."""
+    live = {"variable": "clock_mode", "operator": "equals", "value": "observed"}
+    replay = {**live, "operator": "notEquals"}
+    spec = screens.detailed["spec"]
+    power = spec["elements"]["power-group"]["spec"]
+    assert all(k in power["description"] for k in ("estimate", "idle_power", "max_power", "YAML"))
+    overrides = power["vizConfig"]["spec"]["fieldConfig"]["overrides"]
+    for name in ("Ground truth", "Gap"):
+        [props] = [o["properties"] for o in overrides if o["matcher"]["options"] == name]
+        assert {"id": "noValue", "value": "N/A"} in props, name
+
+    def rules(rule):
+        return [i["spec"] for i in rule["spec"]["items"]]
+
+    def names(row):
+        return [i["spec"]["element"]["name"] for i in row["spec"]["layout"]["spec"]["items"]]
+
+    rows = spec["layout"]["spec"]["rows"]
+    [replayed] = [r for r in rows if "sustainability-group" in names(r)]
+    assert replay in rules(replayed["spec"]["conditionalRendering"])
+    assert "power-group" in names(replayed)
+    [seen] = [r for r in rows if "power-group" in names(r) and r is not replayed]
+    assert rules(seen["spec"]["conditionalRendering"]) == [live]
+    [sustainability] = [r for r in rows if r["spec"]["title"] == "Sustainability"]
+    shown = {
+        i["spec"]["element"]["name"]: rules(i["spec"]["conditionalRendering"])
+        for i in sustainability["spec"]["layout"]["spec"]["items"]
+    }
+    for name in ("energy-now", "intensity"):
+        assert replay in shown[name], name
+    for name in ("energy", "idle-power"):
+        assert replay not in shown[name], name

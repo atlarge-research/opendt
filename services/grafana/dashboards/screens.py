@@ -33,24 +33,38 @@ from plots import (
 )
 
 
-def screen(uid, title, placed, rows=(), panels=None, variables=(), plots=(), period=True):
+def screen(
+    uid, title, placed, rows=(), panels=None, variables=(), plots=(), period=True, live=None
+):
     """The view and the levers on top, the placed panels under them, then the `rows` of the other `panels`;
-    `plots`, to show or hide; `period`, whether the screen has an interval."""
-    placed = top(uid, plots, period) + [
-        (name, panel, x, y + BAR, w, h) for name, panel, x, y, w, h in placed
-    ]
-    first = row(
-        "",
-        grid([(name, x, y, w, h) for name, _, x, y, w, h in placed]),
-        shown=any_of(when("twin", "notEquals", ""), when("clock_mode", "equals", "observed")),
+    `plots`, to show or hide; `period`, whether the screen has an interval; `live`, the placed panels of a live
+    run, if not the same."""
+    bar = top(uid, plots, period)
+    placed = bar + [(name, panel, x, y + BAR, w, h) for name, panel, x, y, w, h in placed]
+    seen = live and bar + [(name, panel, x, y + BAR, w, h) for name, panel, x, y, w, h in live]
+
+    def first(placed, shown):
+        return row("", grid([(name, x, y, w, h) for name, _, x, y, w, h in placed]), shown)
+
+    on_live = when("clock_mode", "equals", "observed")
+    firsts = (
+        [
+            first(
+                placed,
+                all_of(when("twin", "notEquals", ""), when("clock_mode", "notEquals", "observed")),
+            ),
+            first(seen, on_live),
+        ]
+        if live
+        else [first(placed, any_of(when("twin", "notEquals", ""), on_live))]
     )
-    panels = {name: panel for name, panel, *_ in placed} | STARTING | (panels or {})
+    panels = {name: panel for name, panel, *_ in placed + (seen or [])} | STARTING | (panels or {})
     startup = row(
         "",
         START_LAYOUT,
         shown=all_of(when("twin", "equals", ""), when("clock_mode", "notEquals", "observed")),
     )
-    return dashboard(uid, title, panels, [startup, first, *rows], [TWIN, CLOCK_MODE, *variables])
+    return dashboard(uid, title, panels, [startup, *firsts, *rows], [TWIN, CLOCK_MODE, *variables])
 
 
 # while the twin starts, a row above all: gone once its first window is complete
@@ -133,6 +147,17 @@ LIVE_ROWS = (
 )
 # what shows a row other than its plots: the calibration of the twin, or a live run
 RULES = CALIBRATED | dict.fromkeys(LIVE_ROWS, LIVE)
+# the CO₂ plots, of the carbon trace a live run does not have: on a replay only
+CO2_PLOTS = ("energy-now", "intensity")
+
+
+def plot_shown(key):
+    """A plot shows while not hidden; a CO₂ one, not on a live run."""
+    return (
+        all_of(picked(key), when("clock_mode", "notEquals", "observed"))
+        if key in CO2_PLOTS
+        else picked(key)
+    )
 
 
 def listed(title):
@@ -155,11 +180,21 @@ detailed = screen(
         # 6 high: four numbers two by two, also on a 1920-pixel screen
         *[(name, GROUPS[name], *place) for name, *place in side_by_side(list(GROUPS), 8, 0, 16, 6)],
     ],
+    # a live run has no carbon trace: no Sustainability numbers
+    live=[
+        ("decisions", decisions, 0, 0, 8, 6),
+        *[
+            (name, GROUPS[name], *place)
+            for name, *place in side_by_side(
+                [g for g in GROUPS if g != "sustainability-group"], 8, 0, 16, 6
+            )
+        ],
+    ],
     rows=[
         # a row shows while one of its plots is not hidden; a calibration's or a live one's, on the twins that have it
         row(
             title,
-            auto([(key, picked(key)) for key in plots], len(plots)),
+            auto([(key, plot_shown(key)) for key in plots], len(plots)),
             shown=RULES.get(title, picked(*plots)),
         )
         for title, plots in ROWS.items()

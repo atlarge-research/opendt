@@ -804,7 +804,7 @@
                 "spec": {
                     "id": 8,
                     "title": "Power [kW]",
-                    "description": "The datacenter's telemetry on power draw (ground truth), OpenDT's prediction, and their gap, in the latest sample; below 0, OpenDT under-estimates.",
+                    "description": "The datacenter's telemetry on power draw (ground truth), OpenDT's prediction, and their gap, in the latest sample; below 0, OpenDT under-estimates. On a live run nothing measures power: OpenDT's values are estimates from the YAML config's idle_power and max_power per worker (by default 100 W idle, 200 W at full load), and Ground truth and Gap show N/A.",
                     "transparent": false,
                     "links": [],
                     "data": {
@@ -934,6 +934,10 @@
                                                     "mode": "fixed",
                                                     "fixedColor": "#999999"
                                                 }
+                                            },
+                                            {
+                                                "id": "noValue",
+                                                "value": "N/A"
                                             }
                                         ]
                                     },
@@ -949,6 +953,18 @@
                                                     "mode": "fixed",
                                                     "fixedColor": "#009E73"
                                                 }
+                                            }
+                                        ]
+                                    },
+                                    {
+                                        "matcher": {
+                                            "id": "byName",
+                                            "options": "Gap"
+                                        },
+                                        "properties": [
+                                            {
+                                                "id": "noValue",
+                                                "value": "N/A"
                                             }
                                         ]
                                     }
@@ -8832,7 +8848,7 @@
                                 "kind": "ConditionalRenderingGroup",
                                 "spec": {
                                     "visibility": "show",
-                                    "condition": "or",
+                                    "condition": "and",
                                     "items": [
                                         {
                                             "kind": "ConditionalRenderingVariable",
@@ -8842,6 +8858,168 @@
                                                 "value": ""
                                             }
                                         },
+                                        {
+                                            "kind": "ConditionalRenderingVariable",
+                                            "spec": {
+                                                "variable": "clock_mode",
+                                                "operator": "notEquals",
+                                                "value": "observed"
+                                            }
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    {
+                        "kind": "RowsLayoutRow",
+                        "spec": {
+                            "title": "",
+                            "collapse": false,
+                            "layout": {
+                                "kind": "GridLayout",
+                                "spec": {
+                                    "items": [
+                                        {
+                                            "kind": "GridLayoutItem",
+                                            "spec": {
+                                                "x": 0,
+                                                "y": 0,
+                                                "width": 8,
+                                                "height": 4,
+                                                "element": {
+                                                    "kind": "ElementReference",
+                                                    "name": "brand"
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "kind": "GridLayoutItem",
+                                            "spec": {
+                                                "x": 8,
+                                                "y": 0,
+                                                "width": 3,
+                                                "height": 4,
+                                                "element": {
+                                                    "kind": "ElementReference",
+                                                    "name": "lever-datacenter"
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "kind": "GridLayoutItem",
+                                            "spec": {
+                                                "x": 11,
+                                                "y": 0,
+                                                "width": 3,
+                                                "height": 4,
+                                                "element": {
+                                                    "kind": "ElementReference",
+                                                    "name": "lever-workers"
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "kind": "GridLayoutItem",
+                                            "spec": {
+                                                "x": 14,
+                                                "y": 0,
+                                                "width": 3,
+                                                "height": 4,
+                                                "element": {
+                                                    "kind": "ElementReference",
+                                                    "name": "lever-grid"
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "kind": "GridLayoutItem",
+                                            "spec": {
+                                                "x": 17,
+                                                "y": 0,
+                                                "width": 3,
+                                                "height": 4,
+                                                "element": {
+                                                    "kind": "ElementReference",
+                                                    "name": "lever-twin"
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "kind": "GridLayoutItem",
+                                            "spec": {
+                                                "x": 20,
+                                                "y": 0,
+                                                "width": 4,
+                                                "height": 4,
+                                                "element": {
+                                                    "kind": "ElementReference",
+                                                    "name": "lever-calibrator"
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "kind": "GridLayoutItem",
+                                            "spec": {
+                                                "x": 0,
+                                                "y": 4,
+                                                "width": 8,
+                                                "height": 6,
+                                                "element": {
+                                                    "kind": "ElementReference",
+                                                    "name": "decisions"
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "kind": "GridLayoutItem",
+                                            "spec": {
+                                                "x": 8,
+                                                "y": 4,
+                                                "width": 5,
+                                                "height": 6,
+                                                "element": {
+                                                    "kind": "ElementReference",
+                                                    "name": "power-group"
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "kind": "GridLayoutItem",
+                                            "spec": {
+                                                "x": 13,
+                                                "y": 4,
+                                                "width": 5,
+                                                "height": 6,
+                                                "element": {
+                                                    "kind": "ElementReference",
+                                                    "name": "jobs-group"
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "kind": "GridLayoutItem",
+                                            "spec": {
+                                                "x": 18,
+                                                "y": 4,
+                                                "width": 6,
+                                                "height": 6,
+                                                "element": {
+                                                    "kind": "ElementReference",
+                                                    "name": "accuracy-group"
+                                                }
+                                            }
+                                        }
+                                    ]
+                                }
+                            },
+                            "hideHeader": true,
+                            "conditionalRendering": {
+                                "kind": "ConditionalRenderingGroup",
+                                "spec": {
+                                    "visibility": "show",
+                                    "condition": "or",
+                                    "items": [
                                         {
                                             "kind": "ConditionalRenderingVariable",
                                             "spec": {
@@ -9785,7 +9963,7 @@
                                                     "kind": "ConditionalRenderingGroup",
                                                     "spec": {
                                                         "visibility": "show",
-                                                        "condition": "or",
+                                                        "condition": "and",
                                                         "items": [
                                                             {
                                                                 "kind": "ConditionalRenderingVariable",
@@ -9793,6 +9971,14 @@
                                                                     "variable": "hidden",
                                                                     "operator": "notEquals",
                                                                     "value": "energy-now"
+                                                                }
+                                                            },
+                                                            {
+                                                                "kind": "ConditionalRenderingVariable",
+                                                                "spec": {
+                                                                    "variable": "clock_mode",
+                                                                    "operator": "notEquals",
+                                                                    "value": "observed"
                                                                 }
                                                             }
                                                         ]
@@ -9837,7 +10023,7 @@
                                                     "kind": "ConditionalRenderingGroup",
                                                     "spec": {
                                                         "visibility": "show",
-                                                        "condition": "or",
+                                                        "condition": "and",
                                                         "items": [
                                                             {
                                                                 "kind": "ConditionalRenderingVariable",
@@ -9845,6 +10031,14 @@
                                                                     "variable": "hidden",
                                                                     "operator": "notEquals",
                                                                     "value": "intensity"
+                                                                }
+                                                            },
+                                                            {
+                                                                "kind": "ConditionalRenderingVariable",
+                                                                "spec": {
+                                                                    "variable": "clock_mode",
+                                                                    "operator": "notEquals",
+                                                                    "value": "observed"
                                                                 }
                                                             }
                                                         ]
