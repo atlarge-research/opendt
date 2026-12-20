@@ -353,6 +353,16 @@ class SimulationService:
         message_type = message_data.get("message_type")
         if message_type == "task":
             task, name, kind = self._task(message_data)
+            finished = self.completed_at.get(task.id)
+            if (
+                self.changed_at
+                and finished
+                and finished < self.changed_at
+                and task.id not in self.task_accumulator.ids
+            ):
+                # finished before the last scale change, read after it: it keeps the times the cluster ran it
+                self.left_out.add(task.id)
+                self.done.append(ran(task, finished))
             if kind:
                 self._measured(kind, task.id, message_data["source"])
             if self.decision and name:  # a job that is done: its run time, for the decision maker
@@ -478,14 +488,16 @@ class SimulationService:
             and self.last_window
             and self.simulated_topology not in (None, new)
         ):
-            self.changed_at, self.before = self.clock, self.last_window
-            # every job done by now; one no window had yet keeps the times the cluster ran it
+            # every job done by now; one no window had yet keeps the times the cluster ran it, and so do those of
+            # the changes since the last window: several changes can come before one window
             tasks = {t.id: t for t in self.task_accumulator.get_all_tasks()}
             finished = {i for i in tasks if self.completed_at.get(i, self.clock) < self.clock}
-            self.done = [
+            done = [
                 ran(tasks[i], self.completed_at[i])
                 for i in sorted(finished - self.last_ids - self.left_out)
             ]
+            self.done = (self.done if self.before == self.last_window else []) + done
+            self.changed_at, self.before = self.clock, self.last_window
             self.left_out |= finished
             logger.info(
                 f"Scale change at {self.clock.isoformat()}: the jobs finished before it keep their result"

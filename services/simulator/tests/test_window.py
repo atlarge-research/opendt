@@ -257,3 +257,74 @@ def test_after_a_scale_change_the_jobs_the_cluster_finished_keep_their_result(tm
     (before, after, again), marks = simulator(live=False)
     assert marks == [None, None, None]
     assert before[1] == [1, 2, 3] and again[1] == [1, 2, 3, 4, 5, 6, 7]
+
+
+def live(tmp_path):
+    """A live simulator on 4 workers that ran a window at 12 min on jobs 1-3, and a job as dc-vitro sends it once
+    the cluster finished it."""
+    from types import SimpleNamespace
+
+    from .test_decision import topology
+
+    def done(id, submitted, finished):
+        task = {"id": id, "submission_time": T0 + timedelta(minutes=submitted), "duration": 60_000}
+        task |= {"cpu_count": 1, "cpu_capacity": 1000.0, "mem_capacity": 100}
+        source = {"job_name": f"image-batch-{id}", "terminal_status": "Complete"}
+        source |= {"completion_time": (T0 + timedelta(minutes=finished)).isoformat()}
+        return {"message_type": "task", "task": task, "source": source}
+
+    def beat(minutes):
+        return {
+            "message_type": "heartbeat",
+            "timestamp": (T0 + timedelta(minutes=minutes)).isoformat(),
+        }
+
+    def scale(*names):
+        s._process_topology_update_message(topology(*names).model_dump(mode="json"))
+
+    s = service(tmp_path)
+    s.task_accumulator = TaskAccumulator()
+    s.changes = SimpleNamespace(poll=lambda **_: {})
+    s.seen, s.marks = [], []
+    record = s.opendc_runner.run_simulation
+
+    def recording(tasks, **arguments):
+        s.seen.append(sorted(t.id for t in tasks))
+        changed = arguments["run_dir"] / "changed.json"
+        s.marks.append(json.loads(changed.read_text()) if changed.exists() else None)
+        return record(**arguments)
+
+    s.opendc_runner.run_simulation = recording
+    scale("cloud0", "cloud1", "cloud2", "cloud3")
+    for id in (1, 2, 3):
+        s._process_workload_message(done(id, id, id + 1))
+    s._process_workload_message(beat(12))
+    return s, done, beat, scale
+
+
+def test_several_scale_changes_before_one_window_keep_every_finished_job(tmp_path):
+    """Job 6 finished at 9 min, after the window at 12 min ran; two changes come before the next window (dc-vitro
+    scales one worker at a time). The second change does not drop job 6: it stays done, not simulated."""
+    s, done, beat, scale = live(tmp_path)
+    s._process_workload_message(done(6, 7, 9))
+    scale("cloud0", "cloud1", "cloud2")
+    scale("cloud0", "cloud1")
+    s._process_workload_message(done(4, 11, 20))
+    s._process_workload_message(beat(21))
+    assert s.seen == [[1, 2, 3], [4]]
+    assert [job["task_id"] for job in s.marks[1]["done"]] == [6]
+    assert s.marks[1]["before"] == "run_1"
+
+
+def test_a_job_read_after_a_scale_change_it_finished_before_is_not_simulated(tmp_path):
+    """dc-vitro sends job 6, finished at 9 min, only after the change at 13 min was read: it keeps the cluster's
+    times like a job read before the change, and no window after the change simulates it."""
+    s, done, beat, scale = live(tmp_path)
+    s._process_workload_message(beat(13))
+    scale("cloud0")
+    s._process_workload_message(done(6, 7, 9))
+    s._process_workload_message(done(6, 7, 9))  # Kafka delivers at least once
+    s._process_workload_message(done(4, 11, 20))
+    s._process_workload_message(beat(21))
+    assert s.seen == [[1, 2, 3], [4]]
+    assert [job["task_id"] for job in s.marks[1]["done"]] == [6]
