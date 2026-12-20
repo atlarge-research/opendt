@@ -516,8 +516,7 @@ def test_observation_workers_and_automation(dc_vitro):
 @pytest.mark.parametrize(
     "saved, shown",
     [
-        ({"enabled": True, "decider": "queue-policy"}, "On (queue-policy)"),
-        ({"enabled": True, "decider": None}, "On"),
+        ({"enabled": True}, "On"),
         ({"enabled": False}, "Paused"),
         ({"enabled": True, "held_until": "2999-01-01T20:15:00+00:00"}, "Held until 20:15:00"),
         ({"enabled": True, "cooling_until": "2999-01-01T20:01:00+00:00"}, "Cooling until 20:01:00"),

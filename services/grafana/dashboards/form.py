@@ -166,8 +166,8 @@ def group(title, levers, link=None, note="", shown=(), power=(), replay=()):
 
 
 def scaler(title="Workers"):
-    """The in-vitro datacenter's workers in a box: those taking jobs, of all; the automation that decides them (On,
-    by its decider; Paused; Held after a manual change); and whether a decision runs kubectl (Live) or is only
+    """The in-vitro datacenter's workers in a box: those taking jobs, of all; the automation that decides them (On;
+    Paused; Held after a manual change); and whether a decision runs kubectl (Live) or is only
     logged (Dry run). A click opens the box larger, to pause or resume the automation, and with the operator's
     override: each worker now and its own change, one worker fewer (cordon) or more (uncordon), and Reset all, sent
     to the API once confirmed (from the browser, to the API's port)."""

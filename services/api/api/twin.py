@@ -403,8 +403,7 @@ def described_scale(decision: dict) -> str:
 
 
 def automation(run_dir: Path) -> str:
-    """Whether automated decisions apply, as dc-vitro last saved it (vitro/automation.json): On, with its in-process
-    decider if any; Paused; Held until (after a manual change); Cooling until (after any change); – without the
+    """Whether automated decisions apply, as dc-vitro last saved it (vitro/automation.json): On; Paused; Held until (after a manual change); Cooling until (after any change); – without the
     in-vitro datacenter."""
     path = run_dir / "vitro" / "automation.json"
     status = record(path.read_text()) if path.exists() else None
@@ -418,7 +417,7 @@ def automation(run_dir: Path) -> str:
             tz="UTC"
         ):  # saved at the change: it may have passed since
             return f"{name} until {until:%H:%M:%S}"
-    return f"On ({status['decider']})" if status.get("decider") else "On"
+    return "On"
 
 
 def record(line: str | bytes) -> dict | None:

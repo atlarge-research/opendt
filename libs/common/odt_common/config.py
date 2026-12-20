@@ -123,15 +123,6 @@ class DcVitroConfig(Strict):
         default=True,
         description="Automated decisions are applied; the control panel can pause and resume them",
     )
-    decider: str | None = Field(
-        default=None,
-        description="The in-process decider, 'package.module:factory', called every "
-        "decide_seconds with an observation; None = none (an external decision-maker can still "
-        "decide through the API)",
-    )
-    decide_seconds: float = Field(
-        default=30, description="Seconds between two calls of the in-process decider", gt=0
-    )
     cooldown_seconds: float = Field(
         default=60,
         description="After any change, seconds before an automated decision applies",
@@ -259,12 +250,6 @@ class DecisionPolicy(Strict):
         description="Holt's smoothing of the trend: the weight of the latest change",
         ge=0,
         le=1,
-    )
-    queue_order: Literal["fifo", "deadline"] = Field(
-        default="fifo",
-        description="The order the datacenter starts waiting jobs in, as the scenarios simulate "
-        "it: fifo, by submission (as Kubernetes does); deadline: a job that misses the goal "
-        "whenever it starts waits behind every job that can still meet it, the forecast ones too",
     )
 
     @model_validator(mode="after")

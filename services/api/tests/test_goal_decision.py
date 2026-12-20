@@ -199,7 +199,6 @@ def evaluation(second, recommended, shares, step=1, **more):
         "workers_needed": 3.2,
         "workers_floor": 4,
         "kept_up_s": 0,
-        "queue_order": "fifo",
         "scenarios": scenarios,
         "recommended": recommended,
         "recommended_step": step if recommended else None,

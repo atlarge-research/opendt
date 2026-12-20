@@ -492,21 +492,12 @@ def main() -> int:
     folder = Path(os.getenv("DATA_DIR", "/app/data")) / os.environ["RUN_ID"] / "vitro"
     folder.mkdir(parents=True, exist_ok=True)
     progress = load(folder / "progress.json", since)
-    # scale decisions, made automatically by a decider: in process, every decide_seconds, or from outside
-    # through the API; the operator's overrides too. Each applied through the same rails, and recorded
-    decider = automation.load_decider(vitro.decider, vitro)
-    executor = automation.Executor(vitro, folder, decider and decider.name)
+    # scale decisions, made automatically by a decider through the API (the simulator's decision maker), and the
+    # operator's overrides. Each applied through the same rails, and recorded
+    executor = automation.Executor(vitro, folder)
     server = automation.serve(executor)
     mode = "dry run, only logged" if vitro.dry_run else "live"
-    who = f"the decider {decider.name}" if decider else "no in-process decider"
-    logger.info(f"Taking decisions at {vitro.control_url} ({mode}); {who}")
-    if decider:  # its own thread: a slow decider never holds up reading the datacenter
-
-        def decide() -> None:
-            while not stop.wait(vitro.decide_seconds):
-                automation.automate(executor, decider)
-
-        threading.Thread(target=decide, daemon=True).start()
+    logger.info(f"Taking decisions at {vitro.control_url} ({mode})")
     meter = cpu.Meter(vitro)
     if vitro.cpu_container:  # each job's CPU time, from its own container, for the CPU profiles
         threading.Thread(target=meter.watch, args=(stop,), daemon=True).start()

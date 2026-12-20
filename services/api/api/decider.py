@@ -237,7 +237,6 @@ def latest(run_dir: Path, sends: bool, at: pd.Timestamp | None = None) -> dict:
             for kind, count in (evaluation.get("jobs_submitted_in_window") or {}).items()
         ),
         "quantile": forecast.get("quantile"),
-        "queue_order": evaluation.get("queue_order"),
         "nodes": ", ".join((made or {}).get("nodes") or []),
     }
     best = chosen(evaluation)

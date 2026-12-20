@@ -726,7 +726,7 @@ def scale(decision: Decision):
 
 @app.get("/api/scale/automation")
 def get_automation():
-    """Whether automated decisions apply: enabled, the in-process decider (if any), and until when they are held
+    """Whether automated decisions apply: enabled, and until when they are held
     (after a manual change) or cooling down (after any change)."""
     return vitro("GET", "/automation")
 

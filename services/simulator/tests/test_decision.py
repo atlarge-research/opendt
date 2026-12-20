@@ -766,10 +766,9 @@ def test_the_trend_forecasts_once_four_bins_are_seen(tmp_path):
     )
 
 
-def test_in_the_deadline_order_a_late_job_waits_behind_those_that_can_still_make_it(tmp_path):
-    """One worker; a job that waits since 100 s (it misses 120 s whenever it starts) and one that waits since
-    5 s, each 60 s. By submission, the late one runs first, and both miss; in the deadline order, the other
-    one makes it."""
+def test_waiting_jobs_start_in_the_order_they_were_submitted(tmp_path):
+    """One worker; a job that waits since 100 s and one that waits since 5 s, each 60 s: by submission, as
+    Kubernetes starts pending pods, the older one runs first, and both miss 120 s."""
     hosts = topology("cloud0")
     jobs = [
         Job("late", "image-batch", -100, 60, 1, 512),
@@ -777,13 +776,7 @@ def test_in_the_deadline_order_a_late_job_waits_behind_those_that_can_still_make
     ]
     fifo = maker(tmp_path / "fifo").turnarounds("same", ["cloud0"], jobs, NOW, hosts, None)
     assert fifo == pytest.approx([100 + 60, 5 + 63 + 60], abs=0.01)
-    deadline = LEGACY.model_copy(update={"queue_order": "deadline"})
-    made = maker(tmp_path / "deadline", policy=deadline)
-    # in the order OpenDC placed them: the fresh one first
-    fresh, late = made.turnarounds("same", ["cloud0"], jobs, NOW, hosts, None)
-    assert fresh == pytest.approx(5 + 60, abs=0.01)
-    assert late == pytest.approx(100 + 63 + 60, abs=0.01)
-    assert share([late, fresh]) == 0.5 and share(fifo) == 0
+    assert share(fifo) == 0
 
 
 def test_the_simulator_sends_how_many_workers_to_open(tmp_path, scale_api):

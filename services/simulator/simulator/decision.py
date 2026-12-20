@@ -516,7 +516,6 @@ class DecisionMaker:
             "workers_needed": round(need, 2),
             "workers_floor": floor,
             "kept_up_s": round(waited.total_seconds()),
-            "queue_order": policy.queue_order,
             "scenarios": outcome,
             "recommended": best and best["action"],
             "recommended_step": best and best["step"],
@@ -535,30 +534,19 @@ class DecisionMaker:
     ) -> list[float] | None:
         """How long each job takes from its submission to its result [s] with these workers, by OpenDC
         (in FOLDER/decision/<action>/); None if OpenDC fails. A job that runs on another worker (a
-        cordoned one, where it finishes) takes no place: it is done after the time it still runs. In the
-        deadline queue order, a waiting job that misses the goal whenever it starts is queued after the last
-        job that arrives, so every job that can still meet the goal starts before it."""
+        cordoned one, where it finishes) takes no place: it is done after the time it still runs."""
         away = [job for job in jobs if job.worker is not None and job.worker not in workers]
         times = [job.seconds - job.submitted for job in away]
-        late = set()
-        if self.policy.queue_order == "deadline":
-            goal = self.policy.goal_seconds
-            late = {
-                job.name
-                for job in jobs
-                if job.worker is None and job.submitted < 0 and job.seconds - job.submitted >= goal
-            }
-        last = max((max(job.submitted, 0.0) for job in jobs), default=0.0)
 
         def queued(job: Job) -> float:
             """When the job joins OpenDC's queue [s from the decision]."""
-            return last if job.name in late else max(job.submitted, 0.0)
+            return max(job.submitted, 0.0)
 
         # the order OpenDC places them in: the running ones, the waiting ones by their submission, then
-        # the forecast ones as they arrive (and the late ones last, in the deadline order)
+        # the forecast ones as they arrive
         simulated = sorted(
             (job for job in jobs if job not in away),
-            key=lambda job: (job.worker is None, job.name in late, queued(job), job.submitted),
+            key=lambda job: (job.worker is None, queued(job), job.submitted),
         )
         if not simulated:
             return times
