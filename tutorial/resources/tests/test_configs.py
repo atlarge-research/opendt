@@ -29,6 +29,7 @@ def test_example_config_for_an_in_vitro_datacenter_is_valid():
     config = AppConfig.load(REPO / "config/example.yaml")
     assert config.services.dc_vitro.ssh[-1] == "USER@CONTROL_NODE"
     assert config.services.simulator.decide_url
+    assert config.services.dc_vitro.dry_run  # a copied example only logs the kubectl commands
 
 
 def test_topology_for_the_demo_is_surf_with_2770_hosts():
