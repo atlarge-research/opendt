@@ -1,6 +1,6 @@
 """Grafana's v2 dashboard format: elements, layouts, variables, and the decisions markers."""
 
-from panels import API, DECIDED, DS, status, target
+from panels import API, DECIDED, DS, WEEK, status, target
 
 
 def data_query(target):
@@ -235,8 +235,8 @@ def dashboard(uid, title, panels, layout, variables=(), window="day"):
             ],
             "timeSettings": {
                 "timezone": "utc",
-                "from": "now-24h",
-                "to": "now",
+                # the trace's week; view.js moves a live run to the real clock's last hours
+                **WEEK,
                 "autoRefresh": "5s",
                 "autoRefreshIntervals": ["5s", "10s", "30s", "1m", "5m"],
                 "hideTimepicker": True,  # the control panel's Time instead; so full screen has no top bar

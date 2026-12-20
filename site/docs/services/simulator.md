@@ -89,9 +89,7 @@ forecast gets wrong. What it aims for and how it looks ahead is its policy, `dec
   jobs submitted in the last 2 minutes. Jobs come in bursts, not evenly, and a burst is what makes them wait: the
   expected number is planned for at its 80 % quantile as a Poisson count (e.g. 10 jobs where 8 are expected). The
   record has the method, the jobs expected per kind and the jobs forecast (`forecast`, `jobs_forecast`).
-- **The queue order:** `fifo`, by submission, as Kubernetes starts pending pods. `deadline` simulates a datacenter
-  that starts a job that misses the goal whenever it starts after every job that can still meet it, the forecast ones
-  too: a what-if, until the in-vitro datacenter queues its jobs that way.
+- **The queue order:** by submission, as Kubernetes starts pending pods.
 - **A job's run time:** the median of the last 20 completed jobs of its kind; for a running job, of those that ran
   at least as long as it has so far, less that time.
 - **Between two jobs:** a worker starts its next job 3 s after a job's end, the time measured on node9 from one
@@ -150,7 +148,7 @@ the Dashboard shows them in its Decision maker row.
 | decision.forecast_minutes, history_minutes, bin_seconds | float | 4, 10, 30 | How far ahead (fixed), from how far back, in what bins |
 | decision.forecast_quantile | float | 0.8 | The quantile of the Poisson count planned for; 0.5: about the expected number |
 | decision.trend_alpha, trend_beta | float | 0.5, 0.3 | Holt's smoothing of the level and of the trend |
-| decision.queue_order | fifo, deadline | fifo | The order waiting jobs start in, as the scenarios simulate it |
+| decision.between_jobs_seconds | float | 3 | From a job's end to the next one's start on its worker |
 
 ## Logs
 

@@ -49,6 +49,9 @@ def service(tmp_path):
     s.run_number = 0
     s.resuming = False
     s.replay_until = {}
+    s.completed_at, s.clock, s.changed_at = {}, None, None
+    s.last_window = s.before = None
+    s.last_ids, s.left_out, s.done = set(), set(), []
     s.scheduler = None
     s.cpu_profiles, s.decision, s.decide_url = {}, None, None
     s.calibrator = CpuCalibrator(s.cpu_profiles)
@@ -179,3 +182,149 @@ def test_a_restart_reads_the_tasks_the_earlier_windows_simulated_again(tmp_path)
     assert s.opendc_runner.runs == 0
     s.process_message(message(2, {"message_type": "heartbeat", "timestamp": late}))
     assert s.opendc_runner.runs == 1
+
+
+def test_after_a_scale_change_the_jobs_the_cluster_finished_keep_their_result(tmp_path):
+    """On a live run, the cluster changes from 4 workers to 1 at T: the windows after T simulate only the
+    jobs it had not finished at T, so no job finished before T waits or runs again on 1 worker. A replay
+    keeps simulating its whole trace on the changed topology (a what-if)."""
+    from types import SimpleNamespace
+
+    from .test_decision import topology
+
+    def done(id, submitted, finished):
+        task = {"id": id, "submission_time": T0 + timedelta(minutes=submitted), "duration": 60_000}
+        task |= {"cpu_count": 1, "cpu_capacity": 1000.0, "mem_capacity": 100}
+        source = {"job_name": f"image-batch-{id}", "terminal_status": "Complete"}
+        source |= {"completion_time": (T0 + timedelta(minutes=finished)).isoformat()}
+        return {"message_type": "task", "task": task, "source": source}
+
+    def beat(minutes):
+        return {
+            "message_type": "heartbeat",
+            "timestamp": (T0 + timedelta(minutes=minutes)).isoformat(),
+        }
+
+    def simulator(live):
+        s = service(tmp_path / ("live" if live else "replay"))
+        s.task_accumulator = TaskAccumulator()
+        s.changes = SimpleNamespace(poll=lambda **_: {})
+        s.seen, s.marks = [], []
+        record = s.opendc_runner.run_simulation
+
+        def recording(tasks, **arguments):
+            s.seen.append((arguments["simulated_time"], sorted(t.id for t in tasks)))
+            changed = arguments["run_dir"] / "changed.json"
+            s.marks.append(json.loads(changed.read_text()) if changed.exists() else None)
+            return record(**arguments)
+
+        s.opendc_runner.run_simulation = recording
+        four = topology("cloud0", "cloud1", "cloud2", "cloud3").model_dump(mode="json")
+        s._process_topology_update_message(four)
+        for id in (1, 2, 3):
+            message = done(id, id, id + 1)
+            s._process_workload_message(message if live else {**message, "source": None})
+        s._process_workload_message(beat(12))  # a window, on 4 workers
+        # finished before T, but after that window ran: no window before T has it
+        message = done(6, 7, 9)
+        s._process_workload_message(message if live else {**message, "source": None})
+        s._process_topology_update_message(topology("cloud0").model_dump(mode="json"))  # T: 12 min
+        for id, submitted, finished in ((4, 11, 14), (5, 13, 16)):
+            message = done(id, submitted, finished)
+            s._process_workload_message(message if live else {**message, "source": None})
+        s._process_workload_message(beat(21))  # a window after T, on 1 worker
+        # a second change, at 21 min: the jobs left out at T stay out
+        s._process_topology_update_message(topology("cloud0", "cloud1").model_dump(mode="json"))
+        message = done(7, 20, 23)
+        s._process_workload_message(message if live else {**message, "source": None})
+        s._process_workload_message(beat(30))
+        return s.seen, s.marks
+
+    (before, after, again), marks = simulator(live=True)
+    # job 6 does not wait or run again on 1 worker
+    assert before[1] == [1, 2, 3] and after[1] == [4, 5] and again[1] == [7]
+    # the API takes the jobs left out from the window before the change, and job 6 with the cluster's times
+    at = [(T0 + timedelta(minutes=m)).isoformat() for m in (12, 21)]
+    six = {"task_id": 6} | {
+        key: (T0 + timedelta(minutes=m)).isoformat()
+        for key, m in (("submit", 7), ("start", 8), ("finish", 9))
+    }
+    assert marks == [
+        None,
+        {"at": at[0], "before": "run_1", "done": [six]},
+        {"at": at[1], "before": "run_2", "done": []},
+    ]
+    (before, after, again), marks = simulator(live=False)
+    assert marks == [None, None, None]
+    assert before[1] == [1, 2, 3] and again[1] == [1, 2, 3, 4, 5, 6, 7]
+
+
+def live(tmp_path):
+    """A live simulator on 4 workers that ran a window at 12 min on jobs 1-3, and a job as dc-vitro sends it once
+    the cluster finished it."""
+    from types import SimpleNamespace
+
+    from .test_decision import topology
+
+    def done(id, submitted, finished):
+        task = {"id": id, "submission_time": T0 + timedelta(minutes=submitted), "duration": 60_000}
+        task |= {"cpu_count": 1, "cpu_capacity": 1000.0, "mem_capacity": 100}
+        source = {"job_name": f"image-batch-{id}", "terminal_status": "Complete"}
+        source |= {"completion_time": (T0 + timedelta(minutes=finished)).isoformat()}
+        return {"message_type": "task", "task": task, "source": source}
+
+    def beat(minutes):
+        return {
+            "message_type": "heartbeat",
+            "timestamp": (T0 + timedelta(minutes=minutes)).isoformat(),
+        }
+
+    def scale(*names):
+        s._process_topology_update_message(topology(*names).model_dump(mode="json"))
+
+    s = service(tmp_path)
+    s.task_accumulator = TaskAccumulator()
+    s.changes = SimpleNamespace(poll=lambda **_: {})
+    s.seen, s.marks = [], []
+    record = s.opendc_runner.run_simulation
+
+    def recording(tasks, **arguments):
+        s.seen.append(sorted(t.id for t in tasks))
+        changed = arguments["run_dir"] / "changed.json"
+        s.marks.append(json.loads(changed.read_text()) if changed.exists() else None)
+        return record(**arguments)
+
+    s.opendc_runner.run_simulation = recording
+    scale("cloud0", "cloud1", "cloud2", "cloud3")
+    for id in (1, 2, 3):
+        s._process_workload_message(done(id, id, id + 1))
+    s._process_workload_message(beat(12))
+    return s, done, beat, scale
+
+
+def test_several_scale_changes_before_one_window_keep_every_finished_job(tmp_path):
+    """Job 6 finished at 9 min, after the window at 12 min ran; two changes come before the next window (dc-vitro
+    scales one worker at a time). The second change does not drop job 6: it stays done, not simulated."""
+    s, done, beat, scale = live(tmp_path)
+    s._process_workload_message(done(6, 7, 9))
+    scale("cloud0", "cloud1", "cloud2")
+    scale("cloud0", "cloud1")
+    s._process_workload_message(done(4, 11, 20))
+    s._process_workload_message(beat(21))
+    assert s.seen == [[1, 2, 3], [4]]
+    assert [job["task_id"] for job in s.marks[1]["done"]] == [6]
+    assert s.marks[1]["before"] == "run_1"
+
+
+def test_a_job_read_after_a_scale_change_it_finished_before_is_not_simulated(tmp_path):
+    """dc-vitro sends job 6, finished at 9 min, only after the change at 13 min was read: it keeps the cluster's
+    times like a job read before the change, and no window after the change simulates it."""
+    s, done, beat, scale = live(tmp_path)
+    s._process_workload_message(beat(13))
+    scale("cloud0")
+    s._process_workload_message(done(6, 7, 9))
+    s._process_workload_message(done(6, 7, 9))  # Kafka delivers at least once
+    s._process_workload_message(done(4, 11, 20))
+    s._process_workload_message(beat(21))
+    assert s.seen == [[1, 2, 3], [4]]
+    assert [job["task_id"] for job in s.marks[1]["done"]] == [6]

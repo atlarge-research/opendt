@@ -1,5 +1,7 @@
 """The screens: each panel and its place, (name, panel, x, y, width, height) on a 24-column grid."""
 
+import copy
+
 import steps
 from form import (
     CALIBRATION,
@@ -31,24 +33,38 @@ from plots import (
 )
 
 
-def screen(uid, title, placed, rows=(), panels=None, variables=(), plots=(), period=True):
+def screen(
+    uid, title, placed, rows=(), panels=None, variables=(), plots=(), period=True, live=None
+):
     """The view and the levers on top, the placed panels under them, then the `rows` of the other `panels`;
-    `plots`, to show or hide; `period`, whether the screen has an interval."""
-    placed = top(uid, plots, period) + [
-        (name, panel, x, y + BAR, w, h) for name, panel, x, y, w, h in placed
-    ]
-    first = row(
-        "",
-        grid([(name, x, y, w, h) for name, _, x, y, w, h in placed]),
-        shown=any_of(when("twin", "notEquals", ""), when("clock_mode", "equals", "observed")),
+    `plots`, to show or hide; `period`, whether the screen has an interval; `live`, the placed panels of a live
+    run, if not the same."""
+    bar = top(uid, plots, period)
+    placed = bar + [(name, panel, x, y + BAR, w, h) for name, panel, x, y, w, h in placed]
+    seen = live and bar + [(name, panel, x, y + BAR, w, h) for name, panel, x, y, w, h in live]
+
+    def first(placed, shown):
+        return row("", grid([(name, x, y, w, h) for name, _, x, y, w, h in placed]), shown)
+
+    on_live = when("clock_mode", "equals", "observed")
+    firsts = (
+        [
+            first(
+                placed,
+                all_of(when("twin", "notEquals", ""), when("clock_mode", "notEquals", "observed")),
+            ),
+            first(seen, on_live),
+        ]
+        if live
+        else [first(placed, any_of(when("twin", "notEquals", ""), on_live))]
     )
-    panels = {name: panel for name, panel, *_ in placed} | STARTING | (panels or {})
+    panels = {name: panel for name, panel, *_ in placed + (seen or [])} | STARTING | (panels or {})
     startup = row(
         "",
         START_LAYOUT,
         shown=all_of(when("twin", "equals", ""), when("clock_mode", "notEquals", "observed")),
     )
-    return dashboard(uid, title, panels, [startup, first, *rows], [TWIN, CLOCK_MODE, *variables])
+    return dashboard(uid, title, panels, [startup, *firsts, *rows], [TWIN, CLOCK_MODE, *variables])
 
 
 # while the twin starts, a row above all: gone once its first window is complete
@@ -64,10 +80,11 @@ LEVERS = {
         "Datacenter",
         [("Hosts", [HOSTS]), ("Scheduler", [SCHEDULER])],
         link=("Infrastructure →", "opendt-topology"),
+        replay=["Hosts"],
     ),
     # the in-vitro datacenter itself: a worker cordoned or uncordoned, one at a time
     "lever-workers": scaler(),
-    "lever-grid": group("Grid", [("CO₂ zone", [ZONE])]),
+    "lever-grid": group("Grid", [("CO₂ zone", [ZONE])], replay=True),
     "lever-twin": group(
         "Twin", [("Speed", [SPEED]), ("Calibration", [CALIBRATION])], power=["Calibration"]
     ),
@@ -120,6 +137,27 @@ CALIBRATED = {
     "Twin accuracy": when("cpu", "notEquals", "on"),
     "CPU calibration": when("cpu", "equals", "on"),
 }
+# the rows of the in-vitro datacenter, which a replayed workload has no data for: on a live run only
+LIVE = when("clock_mode", "equals", "observed")
+LIVE_ROWS = (
+    "Datacenter, observed",
+    "Worker usage",
+    "Decision maker",
+    "Decision maker's recommendations",
+)
+# what shows a row other than its plots: the calibration of the twin, or a live run
+RULES = CALIBRATED | dict.fromkeys(LIVE_ROWS, LIVE)
+# the CO₂ plots, of the carbon trace a live run does not have: on a replay only
+CO2_PLOTS = ("energy-now", "intensity")
+
+
+def plot_shown(key):
+    """A plot shows while not hidden; a CO₂ one, not on a live run."""
+    return (
+        all_of(picked(key), when("clock_mode", "notEquals", "observed"))
+        if key in CO2_PLOTS
+        else picked(key)
+    )
 
 
 def listed(title):
@@ -142,12 +180,22 @@ detailed = screen(
         # 6 high: four numbers two by two, also on a 1920-pixel screen
         *[(name, GROUPS[name], *place) for name, *place in side_by_side(list(GROUPS), 8, 0, 16, 6)],
     ],
+    # a live run has no carbon trace: no Sustainability numbers
+    live=[
+        ("decisions", decisions, 0, 0, 8, 6),
+        *[
+            (name, GROUPS[name], *place)
+            for name, *place in side_by_side(
+                [g for g in GROUPS if g != "sustainability-group"], 8, 0, 16, 6
+            )
+        ],
+    ],
     rows=[
-        # a row shows while one of its plots is not hidden; a calibration's, on the twins that have it
+        # a row shows while one of its plots is not hidden; a calibration's or a live one's, on the twins that have it
         row(
             title,
-            auto([(key, picked(key)) for key in plots], len(plots)),
-            shown=CALIBRATED.get(title, picked(*plots)),
+            auto([(key, plot_shown(key)) for key in plots], len(plots)),
+            shown=RULES.get(title, picked(*plots)),
         )
         for title, plots in ROWS.items()
     ],
@@ -168,16 +216,41 @@ detailed = screen(
     ],
 )
 
+# a live run's datacenter is its cluster's, which dc-vitro sends: shown, not edited
+SEEN = copy.deepcopy(datacenter)
+for table in SEEN["options"]["tables"]:
+    table["addRow"]["enabled"] = table["deleteRow"]["enabled"] = False
+    for item in table["items"]:
+        item["edit"]["enabled"] = item["newRowEdit"]["enabled"] = False
+REPLAY = all_of(when("twin", "notEquals", ""), when("clock_mode", "notEquals", "observed"))
 topology = screen(
     "opendt-topology",
     "OpenDT, topology",
-    [
-        ("datacenter", datacenter, 0, 0, 24, 6),
-        ("hosts-topology", hosts, 0, 6, 9, 10),  # about 3:2, by the racks it shows
-        ("racks", racks, 9, 6, 15, 10),
-        ("cpus", cpus, 0, 16, 12, 13),  # the nine shipped CPU prefabs, and a few more
-        ("gpus", gpus, 12, 16, 12, 13),
+    [],
+    rows=[
+        row("", grid([("datacenter", 0, 0, 24, 6)]), shown=REPLAY),
+        row("", grid([("datacenter-seen", 0, 0, 24, 6)]), shown=LIVE),
+        row(
+            "",
+            grid(
+                [
+                    ("hosts-topology", 0, 0, 9, 10),  # about 3:2, by the racks it shows
+                    ("racks", 9, 0, 15, 10),
+                    ("cpus", 0, 10, 12, 13),  # the nine shipped CPU prefabs, and a few more
+                    ("gpus", 12, 10, 12, 13),
+                ]
+            ),
+            shown=any_of(when("twin", "notEquals", ""), LIVE),
+        ),
     ],
+    panels={
+        "datacenter": datacenter,
+        "datacenter-seen": SEEN,
+        "hosts-topology": hosts,
+        "racks": racks,
+        "cpus": cpus,
+        "gpus": gpus,
+    },
     period=False,
 )
 
@@ -217,7 +290,12 @@ def slide(value, step):
                 *plots,
             ]
         ),
-        shown=all_of(when("step", "equals", value), when("twin", "notEquals", "")),
+        # not on a live run: opening a step sets the twin's hosts and zone
+        shown=all_of(
+            when("step", "equals", value),
+            when("twin", "notEquals", ""),
+            when("clock_mode", "notEquals", "observed"),
+        ),
     )
 
 
@@ -233,6 +311,7 @@ tutorial = dashboard(
     [STARTUP, *(slide(value, step) for value, step, _ in steps.SLIDES)],
     [
         TWIN,
+        CLOCK_MODE,
         custom("period", "Interval", PERIODS, current="day"),
         custom("step", "Step", [value for value, *_ in steps.SLIDES], current="1"),
     ],

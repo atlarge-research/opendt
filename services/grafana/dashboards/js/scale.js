@@ -17,12 +17,12 @@ const ask = (path, body, method = 'POST') => fetch(api + path, body
   ? { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
   : undefined).then(said);
 const clock = (iso) => new Date(iso).toISOString().slice(11, 19) + ' UTC';
-// the automation as a person reads it, e.g., On, by queue-policy; Held until 20:15:00 UTC, after a manual change
-const automation = ({ enabled, decider, held_until, cooling_until }) =>
+// the automation as a person reads it, e.g., On; Held until 20:15:00 UTC, after a manual change
+const automation = ({ enabled, held_until, cooling_until }) =>
   !enabled ? 'Paused: decisions are only manual'
-    : (held_until ? 'Held until ' + clock(held_until) + ', after a manual change'
+    : held_until ? 'Held until ' + clock(held_until) + ', after a manual change'
       : cooling_until ? 'Cooling down until ' + clock(cooling_until) + ', after a change'
-        : 'On') + (decider ? ', by ' + decider : ', no decider in process (an external one decides through the API)');
+        : 'On';
 // a worker as a row: its name, its state and jobs, and the change it takes
 const state = ({ ready, schedulable, jobs }) =>
   (ready ? (schedulable ? 'Taking jobs' : 'Cordoned') : 'Not ready' + (schedulable ? '' : ', cordoned')) +

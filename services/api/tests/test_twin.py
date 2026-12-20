@@ -93,6 +93,47 @@ def test_jobs_arriving_per_hour(run_dir):
     assert twin.arrivals(run_dir)["jobs"].tolist() == [5, 1]  # submitted 22:00-22:08, then 23:05
 
 
+def test_jobs_finished_before_a_scale_change_stay_counted(tmp_path):
+    """A live run: by 23:00 the twin ran jobs 1, 2, and 5 on 277 hosts; at 23:02 the cluster scaled, and the window
+    after it simulates only job 6. The jobs finished before stay finished, and arrived, in what the API answers."""
+    run = tmp_path / "run"
+    write_window(run, 1, 60, hosts=277, active=[0] * 28, jobs=JOBS[:3], completed=3)
+    after = write_window(run, 2, 70, hosts=1, active=[0] * 28, jobs=[(6, 65, 65, 68)], completed=1)
+    (after / "changed.json").write_text(
+        json.dumps({"at": "2022-10-06T23:02:00+00:00", "before": "run_1"})
+    )
+    finished = twin.cluster(run).set_index("timestamp")["tasks_completed"]
+    assert (finished[:"2022-10-06 23:00"] == 3).all() and (
+        finished["2022-10-06 23:00:01":] == 4
+    ).all()
+    assert twin.arrivals(run)["jobs"].tolist() == [3, 1]  # 22:00-22:01, then 23:05
+    assert twin.scheduling(run)["started_in_10_min_pct"].tolist() == [100, 100]
+    assert twin.jobs(run).empty  # none of them waits or runs
+
+
+def test_a_job_finished_before_a_scale_change_that_no_window_had_stays_done(tmp_path):
+    """Job 7 came at 23:01, after the last window before the change (23:00), and the cluster finished it at 23:03;
+    the change at 23:04 lists it as done with those times. It counts as finished and arrived, and does not wait
+    or run again in the windows after the change."""
+    run = tmp_path / "run"
+    write_window(run, 1, 60, hosts=277, active=[0] * 28, jobs=JOBS[:3], completed=3)
+    after = write_window(run, 2, 70, hosts=1, active=[0] * 28, jobs=[(6, 65, 65, 68)], completed=1)
+    done = {
+        "task_id": 7,
+        "submit": "2022-10-06T23:01:00+00:00",
+        "start": "2022-10-06T23:02:00+00:00",
+    }
+    done["finish"] = "2022-10-06T23:03:00+00:00"
+    (after / "changed.json").write_text(
+        json.dumps({"at": "2022-10-06T23:04:00+00:00", "before": "run_1", "done": [done]})
+    )
+    finished = twin.cluster(run).set_index("timestamp")["tasks_completed"]
+    assert finished["2022-10-06 23:02:30"] == 4 and (finished["2022-10-06 23:05":] == 5).all()
+    assert twin.arrivals(run)["jobs"].tolist() == [3, 2]  # 22:00-22:01, then 23:01 and 23:05
+    assert twin.scheduling(run)["started_in_10_min_pct"].tolist() == [100, 100]
+    assert twin.jobs(run).empty
+
+
 def test_cpu_buckets(run_dir):
     last = twin.cluster(run_dir).iloc[-1]
     buckets = [f"cpu_{low}_{low + 20}" for low in range(0, 100, 20)]

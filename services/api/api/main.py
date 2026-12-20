@@ -308,13 +308,16 @@ def get_datacenter(
     a row without values at the window's start. The relative shortcut `window` selects 6 hours with
     `hours` and 24 hours with `day` or `week`. With neither shortcut the dashboard uses `start` and
     `end` for the same range as its other plots. No rows for a replayed workload."""
-    path = run_dir() / "vitro" / "observed.jsonl"
-    if not path.exists() or not path.stat().st_size:
+    found = twin.lines(run_dir() / "vitro" / "observed.jsonl")
+    if not found:
         return Response('{"data": []}', media_type="application/json")
     hours = hours or (window and (6 if window == "hours" else 24))
     if hours:
         start, end = pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=hours), None
-    observed = pd.read_json(path, lines=True).set_index("timestamp").sort_index()[start:end]
+    start, end = utc(start), utc(end)
+    observed = pd.DataFrame(found)
+    observed["timestamp"] = pd.to_datetime(observed["timestamp"], utc=True, format="ISO8601")
+    observed = observed.set_index("timestamp").sort_index()[start:end]
     observed = observed.iloc[:: -max(1, len(observed) // points)][::-1]
     if hours:
         observed = pd.concat([pd.DataFrame(index=pd.DatetimeIndex([start])), observed])
@@ -628,7 +631,10 @@ def configure(setting: str, value) -> None:
 
 
 def send_topology(**change) -> None:
-    """A new simulated topology to the simulator, built on the one sent last; 422 if the twin cannot run it."""
+    """A new simulated topology to the simulator, built on the one sent last; 422 if the twin cannot run it, 409 on
+    a live run, whose topology is its cluster's (dc-vitro sends it with PUT /api/topology)."""
+    if (run_dir() / "vitro").is_dir():
+        raise HTTPException(status_code=409, detail="A live run's topology is its cluster's")
     latest = twin.topology(twin.windows(twin_run())[-1])
     try:
         app.state.topology = levers.topology(app.state.topology, latest, **change)
@@ -723,7 +729,7 @@ def scale(decision: Decision):
 
 @app.get("/api/scale/automation")
 def get_automation():
-    """Whether automated decisions apply: enabled, the in-process decider (if any), and until when they are held
+    """Whether automated decisions apply: enabled, and until when they are held
     (after a manual change) or cooling down (after any change)."""
     return vitro("GET", "/automation")
 

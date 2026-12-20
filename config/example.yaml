@@ -19,10 +19,9 @@ services:
     # the image-batch Jobs' pods, as Continuum's job submitter labels them; without it, the adapter's own pod
     # counts as a job, and its worker is never idle
     jobs_selector: continuum.atlarge.nl/workload=image-batch
-    # scale decisions are automated: plug in a decider here (package.module:factory), or let an external
-    # decision-maker use the API (services/dc-vitro/README.md); dry_run: false applies them for real
-    # decider: my_package.policy:make
-    dry_run: false  # cordon and uncordon the workers for real
+    # scale decisions are automated: a decision-maker (the simulator's) uses the API
+    # (services/dc-vitro/README.md); dry_run: false applies them for real
+    dry_run: true  # only log the kubectl commands
 
   simulator:
     simulation_frequency_minutes: 5
@@ -64,4 +63,4 @@ services:
       history_minutes: 10  # of arrivals the trend learns from
       bin_seconds: 30
       forecast_quantile: 0.8  # plan for a burst: 80% of the time no more jobs arrive than forecast
-      queue_order: fifo  # as Kubernetes starts pending pods; deadline only once the datacenter queues that way
+      between_jobs_seconds: 3  # from a job's end to the next one's start on its worker

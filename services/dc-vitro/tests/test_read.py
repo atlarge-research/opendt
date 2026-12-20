@@ -541,3 +541,72 @@ def test_the_run_folder_has_what_the_api_reads(tmp_path):
     pending = json.loads((tmp_path / "unfinished.json").read_text())
     assert pending == {"timestamp": "2026-12-03T10:00:03+00:00", "jobs": []}
     assert [t["job"] for t in lines("tasks.jsonl")] == ["image-batch-7"]
+
+
+def test_a_failed_job_is_written_as_a_job_that_missed_the_goal(tmp_path):
+    """The observer writes no workload record for a failed job, only a job.failed event: the job goes into
+    tasks.jsonl with the status Failed, its submission as the cluster states showed it, and the event's time as
+    its end, so the goal counts it as missed rather than never seen."""
+    taking = ("cloud0", True, True)
+    running = ("job-1", "2026-12-03T09:59:00+00:00", "cloud0")
+    failed = {
+        "event_type": "job.failed",
+        "timestamp": "2026-12-03T10:00:30+00:00",
+        "details": {"kubernetes_job_uid": "u-1", "job_name": "job-1"},
+    }
+    with main.Recorder(tmp_path) as recorder:
+        recorder.record("status", cluster("2026-12-03T10:00:00+00:00", taking, active=[running]))
+        recorder.record("events", failed)
+        recorder.record(
+            "events", {**failed, "details": {"job_name": "job-2"}}
+        )  # never seen running
+    [one, two] = [json.loads(line) for line in (tmp_path / "tasks.jsonl").read_text().splitlines()]
+    assert one == {
+        "job": "job-1",
+        "id": None,
+        "submitted": "2026-12-03T09:59:00+00:00",
+        "started": None,
+        "completed": "2026-12-03T10:00:30+00:00",
+        "status": "Failed",
+        "wait_s": None,
+        "run_s": None,
+        "turnaround_s": 90.0,
+    }
+    assert (two["job"], two["status"], two["turnaround_s"]) == ("job-2", "Failed", None)
+
+
+def test_a_restarted_observer_writes_its_jobs_again_and_dc_vitro_sends_each_job_once(tmp_path):
+    """A new observer pod writes the jobs (and the job.failed events) of the Jobs still in the cluster again: a
+    job whose Kubernetes uid was sent already is passed over, also after dc-vitro itself restarts."""
+
+    def uid(number, name):
+        record = json.loads(job(number))
+        record["source"]["kubernetes_job_uid"] = name
+        return json.dumps(record).encode() + b"\n"
+
+    def failed(name):
+        details = {"kubernetes_job_uid": name, "job_name": f"job-{name}"}
+        return json.dumps({"event_type": "job.failed", "details": details}).encode() + b"\n"
+
+    progress = started()
+    first = polled(
+        {"workload.jsonl": uid(1, "u-1") + uid(2, "u-2"), "observer-events.jsonl": failed("u-9")},
+        progress,
+    )
+    main.save(tmp_path / "progress.json", progress)
+    progress = main.load(tmp_path / "progress.json", None)  # dc-vitro restarts too
+    again = {
+        "workload.jsonl": uid(1, "u-1") + uid(2, "u-2") + uid(3, "u-3"),
+        "observer-events.jsonl": failed("u-9"),
+    }
+    polled(again, progress, "adapter-2")  # the new pod is noticed
+    second = polled(again, progress, "adapter-2")
+
+    def sent(published):
+        return [
+            r.get("source", r.get("details", {})).get("kubernetes_job_uid") for _, r in published
+        ]
+
+    assert sent(first) == ["u-1", "u-2", None, "u-9"]  # None: the heartbeat
+    assert sent(second) == ["u-3", None]
+    assert [r["task"]["id"] for _, r in second if r.get("message_type") == "task"] == [3]

@@ -47,6 +47,9 @@ class Progress:
     # records the datacenter wrote before `since` are not sent; None sends all
     since: datetime | None = None
     topology: dict | None = None  # the topology the API has, sent last
+    # the Kubernetes uids of the jobs (and job.failed events) sent: a new observer pod writes them again
+    # shortcut: grows by one uid per job; prune by age if runs reach hundreds of thousands of jobs
+    uids: set[str] = field(default_factory=set)
 
 
 def load(path: Path, since: datetime | None) -> Progress:
@@ -58,13 +61,16 @@ def load(path: Path, since: datetime | None) -> Progress:
     saved = json.loads(path.read_text())
     since = datetime.fromisoformat(saved["since"]) if saved["since"] else None
     offsets = dict.fromkeys(FILES) | saved["offsets"]
-    return Progress(offsets, saved["pods"], saved["tasks"], saved["noted"], since)
+    progress = Progress(offsets, saved["pods"], saved["tasks"], saved["noted"], since)
+    progress.uids = set(saved.get("uids", []))
+    return progress
 
 
 def save(path: Path, progress: Progress) -> None:
     """Keep the progress in the run's folder; written aside first, so a crash leaves the last one whole."""
     kept = {"offsets": progress.offsets, "pods": progress.pods, "tasks": progress.tasks}
     kept |= {"noted": progress.noted, "since": progress.since and progress.since.isoformat()}
+    kept["uids"] = sorted(progress.uids)
     aside = path.with_suffix(".tmp")
     aside.write_text(json.dumps(kept))
     aside.replace(path)
@@ -258,7 +264,8 @@ class Recorder:
     - workers.jsonl: each worker's usage (busy, idle, draining, cordoned, not ready; its jobs), a line whenever
       one of them changes, so a state holds until the next line;
     - unfinished.json: the jobs not done yet at the latest cluster state, replaced after each poll (`flush`);
-    - tasks.jsonl: each finished job, for the adaptation goal."""
+    - tasks.jsonl: each finished job, for the adaptation goal; a failed one too, from the observer's job.failed
+      event (it writes no workload record for it), so the goal counts it as missed."""
 
     def __init__(self, folder: Path):
         self.folder = folder
@@ -266,6 +273,7 @@ class Recorder:
         self.pending: dict | None = (
             None  # the jobs not done at the latest cluster state, not written yet
         )
+        self.submitted: dict[str, str] = {}  # each job not done yet, by name: its submission
 
     def __enter__(self) -> "Recorder":
         self.states = (self.folder / "observed.jsonl").open("a")
@@ -288,9 +296,18 @@ class Recorder:
                 self.workers.flush()
                 self.used = used["workers"]
             self.pending = unfinished(record)
+            for job in self.pending["jobs"]:
+                self.submitted.setdefault(job["job"], job["submitted"])
         elif topic == "workload" and (job := finished(record)):
-            self.jobs.write(json.dumps(job) + "\n")
-            self.jobs.flush()
+            self.submitted.pop(job["job"], None)
+            self.write(job)
+        elif topic == "events" and record.get("event_type") == "job.failed":
+            name = (record.get("details") or {}).get("job_name")
+            self.write(failed(name, self.submitted.pop(name, None), record.get("timestamp")))
+
+    def write(self, job: dict) -> None:
+        self.jobs.write(json.dumps(job) + "\n")
+        self.jobs.flush()
 
     def flush(self) -> None:
         """The jobs not done at the latest cluster state, once per poll: a poll of a history reads thousands of
@@ -337,6 +354,31 @@ def finished(record: dict) -> dict | None:
         "run_s": run,
         "turnaround_s": seconds(submitted, completed),
     }
+
+
+def failed(name: str | None, submitted: str | None, ended: str | None) -> dict:
+    """What the task file keeps of a failed job: its submission (None if no cluster state showed it), and the
+    time the observer saw it fail as its end."""
+    return {
+        "job": name,
+        "id": None,
+        "submitted": submitted,
+        "started": None,
+        "completed": ended,
+        "status": "Failed",
+        "wait_s": None,
+        "run_s": None,
+        "turnaround_s": seconds(submitted, ended),
+    }
+
+
+def uid(record: dict) -> str | None:
+    """The Kubernetes uid of a job's record or of a job.failed event; None for any other record."""
+    if record.get("message_type") == "task":
+        return (record.get("source") or {}).get("kubernetes_job_uid")
+    if record.get("event_type") == "job.failed":
+        return (record.get("details") or {}).get("kubernetes_job_uid")
+    return None
 
 
 def numbered(record: dict, number: int) -> dict:
@@ -391,8 +433,11 @@ def poll(
             if previous not in (None, pod) and progress.noted != pod:  # one note per new pod
                 publish("events", replaced(file, previous, pod))
                 progress.noted = pod
-            tasks, finished = progress.tasks, []
+            tasks, finished, uids = progress.tasks, [], set(progress.uids)
             for record, end in records:
+                if (known := uid(record)) in uids:  # written again by a new observer pod
+                    done = end
+                    continue
                 if record.get("message_type") == "task":
                     if meter and not meter.ready(record):
                         offset = done  # read again from this job at the next poll
@@ -410,6 +455,8 @@ def poll(
                     tasks += 1
                     finished.append(record)
                 publish(topic, record)
+                if known:
+                    uids.add(known)
                 done = end
             if beat := heartbeat(finished):
                 publish(topic, beat)
@@ -417,6 +464,7 @@ def poll(
                 follow(config, progress, records[-1][0], put)
             # after the records are on Kafka: a failure resends them under the same numbers, never skips
             progress.pods[file], progress.offsets[file], progress.tasks = pod, offset, tasks
+            progress.uids = uids
         except Exception as error:
             detail = getattr(error, "stderr", b"") or b""
             logger.warning(
@@ -444,21 +492,12 @@ def main() -> int:
     folder = Path(os.getenv("DATA_DIR", "/app/data")) / os.environ["RUN_ID"] / "vitro"
     folder.mkdir(parents=True, exist_ok=True)
     progress = load(folder / "progress.json", since)
-    # scale decisions, made automatically by a decider: in process, every decide_seconds, or from outside
-    # through the API; the operator's overrides too. Each applied through the same rails, and recorded
-    decider = automation.load_decider(vitro.decider, vitro)
-    executor = automation.Executor(vitro, folder, decider and decider.name)
+    # scale decisions, made automatically by a decider through the API (the simulator's decision maker), and the
+    # operator's overrides. Each applied through the same rails, and recorded
+    executor = automation.Executor(vitro, folder)
     server = automation.serve(executor)
     mode = "dry run, only logged" if vitro.dry_run else "live"
-    who = f"the decider {decider.name}" if decider else "no in-process decider"
-    logger.info(f"Taking decisions at {vitro.control_url} ({mode}); {who}")
-    if decider:  # its own thread: a slow decider never holds up reading the datacenter
-
-        def decide() -> None:
-            while not stop.wait(vitro.decide_seconds):
-                automation.automate(executor, decider)
-
-        threading.Thread(target=decide, daemon=True).start()
+    logger.info(f"Taking decisions at {vitro.control_url} ({mode})")
     meter = cpu.Meter(vitro)
     if vitro.cpu_container:  # each job's CPU time, from its own container, for the CPU profiles
         threading.Thread(target=meter.watch, args=(stop,), daemon=True).start()

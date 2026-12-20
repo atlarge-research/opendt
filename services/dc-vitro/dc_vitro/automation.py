@@ -2,14 +2,10 @@
 can override them. Every decision, whoever made it, is an `Intent` that the `Executor` applies through the same
 rails (scale.py acts on the cluster), and records with who made it and why, for the Decisions log.
 
-A decider plugs in one of two ways:
-
-- in process: `decider: package.module:factory` in the configuration; `factory(config)` returns a `Decider`, which
-  dc-vitro calls every `decide_seconds` with an `Observation` (the workers and their jobs, the latest cluster state,
-  the automation's status) and which returns an `Intent`, or None to change nothing.
-- from outside: a decision-making service reads GET /observation and sends POST /decisions (through OpenDT's API:
-  GET /api/scale/observation, POST /api/scale), with its name, its reason, and a request id, so a retry never
-  applies a decision twice.
+A decider is a decision-making service outside dc-vitro (the simulator's decision maker): it reads GET /observation
+(the workers and their jobs, the latest cluster state, the automation's status) and sends POST /decisions (through
+OpenDT's API: GET /api/scale/observation, POST /api/scale), with its name, its reason, and a request id, so a retry
+never applies a decision twice.
 
 The rails, for automated decisions only (a manual one is the operator's override, and always applies):
 
@@ -20,7 +16,6 @@ The rails, for automated decisions only (a manual one is the operator's override
 A change in a dry run counts as one for the rails: the dry run shows what automation would do. A refused decision,
 or one that found no worker to change, changed nothing: it is answered, not recorded."""
 
-import importlib
 import json
 import logging
 import re
@@ -30,7 +25,6 @@ from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Protocol, runtime_checkable
 from urllib.parse import urlparse
 
 from odt_common.config import DcVitroConfig
@@ -113,29 +107,6 @@ class Observation:
         return asdict(self)
 
 
-@runtime_checkable
-class Decider(Protocol):
-    """An in-process decider: its name, for the log, and a call per observation, an intent or None."""
-
-    name: str
-
-    def __call__(self, observation: Observation) -> Intent | None: ...
-
-
-def load_decider(spec: str | None, config: DcVitroConfig) -> Decider | None:
-    """The decider `package.module:factory` makes from the configuration; None without one. Raises if it cannot be
-    loaded or is no decider: a configured decider that does not run would leave the datacenter undecided."""
-    if not spec:
-        return None
-    module, _, factory = spec.partition(":")
-    if not factory:
-        raise ValueError(f"decider {spec!r} is not 'package.module:factory'")
-    decider = getattr(importlib.import_module(module), factory)(config)
-    if not isinstance(decider, Decider) or not DECIDER.fullmatch(str(decider.name)):
-        raise TypeError(f"{spec} made no decider (a callable with a name): {decider!r}")
-    return decider
-
-
 class Executor:
     """Applies every decision, automated or manual, one at a time (so two never pick from the same state), through
     the rails; records each change with who made it and why (decisions.jsonl), and keeps the automation's status
@@ -145,17 +116,10 @@ class Executor:
         self,
         config: DcVitroConfig,
         folder: Path,
-        decider: str | None = None,
         run: scale.Run = run,
         now: scale.Now = lambda: datetime.now(UTC),
     ):
-        self.config, self.folder, self.decider, self.run, self.now = (
-            config,
-            folder,
-            decider,
-            run,
-            now,
-        )
+        self.config, self.folder, self.run, self.now = config, folder, run, now
         self.lock = threading.Lock()
         self.enabled = config.automation
         self.held_until: datetime | None = None  # after a manual change
@@ -193,7 +157,6 @@ class Executor:
         cooling = self.cooling_until if self.cooling_until and self.cooling_until > now else None
         return {
             "enabled": self.enabled,
-            "decider": self.decider,
             "held_until": held and held.isoformat(),
             "cooling_until": cooling and cooling.isoformat(),
             "dry_run": self.config.dry_run,
@@ -263,7 +226,8 @@ class Executor:
                 "refused": refused,
             }
             decisions = [decision | made for decision in decisions]
-            if any(d["node"] and not d["error"] for d in decisions):  # a change, or a dry run's
+            # a change kubectl ran (also when reading the node after it failed), or a dry run's
+            if any(d["node"] and (d["executed"] or not d["error"]) for d in decisions):
                 now = self.now()
                 self.cooling_until = now + timedelta(seconds=self.config.cooldown_seconds)
                 if intent.by == MANUAL:
@@ -312,26 +276,6 @@ class Executor:
 def record(path: Path, decision: dict) -> None:
     with path.open("a") as file:
         file.write(json.dumps(decision) + "\n")
-
-
-def automate(executor: Executor, decider: Decider) -> list[dict]:
-    """One round of the in-process decider: observe, ask it, apply its intent as its own (Automatic, by its name).
-    Nothing while automated decisions would be refused; a decider that fails is logged, never stops dc-vitro."""
-    if executor.waiting():
-        return []
-    try:
-        observation = executor.observe()
-    except FAILURES as error:
-        logger.warning(f"No observation for {decider.name}: {scale.failure(error)}")
-        return []
-    try:
-        intent = decider(observation)
-    except Exception:
-        logger.exception(f"The decider {decider.name} failed")
-        return []
-    if intent is None:
-        return []
-    return executor.submit(replace(intent, by=AUTOMATIC, decider=decider.name))
 
 
 def serve(executor: Executor, port: int | None = None) -> ThreadingHTTPServer:

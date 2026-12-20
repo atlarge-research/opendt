@@ -1,9 +1,7 @@
-"""The decision interface: decisions made automatically by a decider (in process or from outside), the operator's
+"""The decision interface: decisions made automatically by a decider through it, the operator's
 overrides, and the rails every automated one goes through."""
 
 import json
-import sys
-import types
 import urllib.error
 import urllib.request
 from dataclasses import replace
@@ -35,7 +33,7 @@ def setup(tmp_path):
     and a 10 min hold after a manual change: the executor, the cluster, the clock, the run's folder."""
     kubectl, clock = fake(node("cloud2", cordoned=True)), Clock()
     config = DcVitroConfig(dry_run=False, cooldown_seconds=60, manual_hold_minutes=10)
-    return Executor(config, tmp_path, "queue-policy", kubectl, clock), kubectl, clock, tmp_path
+    return Executor(config, tmp_path, kubectl, clock), kubectl, clock, tmp_path
 
 
 def recorded(folder):
@@ -104,16 +102,16 @@ def test_a_restart_keeps_the_rails(setup):
     executor, kubectl, clock, folder = setup
     executor.submit(Intent("up", "operator", MANUAL, node="cloud2"))  # held and cooling down
     executor.automate(False)
-    again = Executor(executor.config, folder, "queue-policy", kubectl, clock)
+    again = Executor(executor.config, folder, kubectl, clock)
     assert again.status() == executor.status()
     again.automate(True)
     assert again.waiting().startswith("held")
     clock.advance(minutes=11)
-    assert Executor(executor.config, folder, None, kubectl, clock).waiting() is None
+    assert Executor(executor.config, folder, kubectl, clock).waiting() is None
 
 
 def test_a_dry_run_counts_for_the_rails(tmp_path):
-    executor = Executor(DcVitroConfig(), tmp_path, None, fake(), Clock())
+    executor = Executor(DcVitroConfig(), tmp_path, fake(), Clock())
     assert executor.submit(auto())[0]["executed"] is False
     assert executor.waiting().startswith("cooling down")
 
@@ -147,66 +145,6 @@ def test_a_down_is_refused_once_one_worker_is_left_taking_jobs(setup, left):
     assert kubectl.changes() == []  # no cordon was sent
     # nothing changed: no record, no cooldown, no hold
     assert recorded(folder) == [] and executor.waiting() is None
-
-
-class Policy:
-    """A decider: scale up while jobs wait."""
-
-    name = "wait-policy"
-
-    def __init__(self, config=None):
-        self.seen = []
-
-    def __call__(self, observation):
-        self.seen.append(observation)
-        if (observation.cluster or {}).get("jobs_waiting"):
-            # whatever it says it is, its intent is applied as its own
-            return Intent("up", "someone-else", MANUAL, reason="jobs wait")
-        return None
-
-
-def test_the_in_process_decider_decides_from_an_observation(setup):
-    executor, kubectl, clock, folder = setup
-    policy = Policy()
-    assert automation.automate(executor, policy) == []  # nothing waits
-    executor.observed({"jobs_waiting": 3, "workers": 3, "workers_taking_jobs": 2})
-    [decided] = automation.automate(executor, policy)
-    observation = policy.seen[-1]
-    assert [w.name for w in observation.workers] == ["cloud0", "cloud1", "cloud2"]
-    assert observation.cluster["jobs_waiting"] == 3 and observation.automation["enabled"]
-    assert (decided["node"], decided["by"], decided["decider"]) == (
-        "cloud2",
-        AUTOMATIC,
-        "wait-policy",
-    )
-    assert decided["cause"] == "jobs wait"
-    # cooling down: the decider is not even asked
-    assert automation.automate(executor, policy) == [] and len(policy.seen) == 2
-
-
-def test_a_failing_decider_never_stops_dc_vitro(setup):
-    executor, *_ = setup
-
-    class Broken:
-        name = "broken"
-
-        def __call__(self, observation):
-            raise RuntimeError("bug")
-
-    assert automation.automate(executor, Broken()) == []
-
-
-def test_a_decider_is_loaded_from_the_configuration(monkeypatch):
-    module = types.ModuleType("my_decider")
-    module.make = Policy
-    module.nothing = lambda config: object()
-    monkeypatch.setitem(sys.modules, "my_decider", module)
-    assert automation.load_decider(None, DcVitroConfig()) is None
-    assert automation.load_decider("my_decider:make", DcVitroConfig()).name == "wait-policy"
-    with pytest.raises(TypeError):
-        automation.load_decider("my_decider:nothing", DcVitroConfig())
-    with pytest.raises(ValueError):
-        automation.load_decider("my_decider", DcVitroConfig())
 
 
 @pytest.mark.parametrize(
@@ -260,7 +198,7 @@ def call(url, method="GET", body=None):
 def test_the_http_interface(server):
     url, folder = server
     status, observation = call(f"{url}/observation")
-    assert status == 200 and observation["automation"]["decider"] == "queue-policy"
+    assert status == 200 and observation["automation"]["enabled"]
     assert [w["name"] for w in call(f"{url}/workers")[1]] == ["cloud0", "cloud1", "cloud2"]
     intent = {"action": "down", "decider": "planner", "reason": "idle", "request_id": "a"}
     status, [decided] = call(f"{url}/decisions", "POST", intent)
@@ -273,7 +211,7 @@ def test_the_http_interface(server):
 
 def test_the_http_interface_says_why_kubectl_failed(tmp_path):
     kubectl = Kubectl([node("cloud0"), node("cloud1")], {"items": []}, fail=("cordon",))
-    executor = Executor(DcVitroConfig(dry_run=False), tmp_path, None, kubectl, Clock())
+    executor = Executor(DcVitroConfig(dry_run=False), tmp_path, kubectl, Clock())
     served = automation.serve(executor, port=0)
     try:
         url = f"http://127.0.0.1:{served.server_address[1]}"
@@ -290,7 +228,7 @@ def test_one_decision_opens_several_workers_under_one_cooldown(tmp_path):
     cooldown after all of them; as many as there are to open."""
     kubectl, clock = fake(node("cloud2", cordoned=True), node("cloud3", cordoned=True)), Clock()
     config = DcVitroConfig(dry_run=False, cooldown_seconds=60)
-    executor = Executor(config, tmp_path, None, kubectl, clock)
+    executor = Executor(config, tmp_path, kubectl, clock)
     made = executor.submit(auto("up", count=2, reason="up+2 comes closest"))
     assert [d["node"] for d in made] == ["cloud2", "cloud3"]
     assert kubectl.changes() == ["uncordon cloud2", "uncordon cloud3"]
@@ -304,7 +242,7 @@ def test_one_decision_opens_several_workers_under_one_cooldown(tmp_path):
 
 def test_a_dry_run_of_several_workers_picks_each_once(tmp_path):
     kubectl = fake(node("cloud2", cordoned=True), node("cloud3", cordoned=True))
-    executor = Executor(DcVitroConfig(), tmp_path, None, kubectl, Clock())
+    executor = Executor(DcVitroConfig(), tmp_path, kubectl, Clock())
     made = executor.submit(auto("up", count=3))  # two to open
     assert [(d["node"], d["executed"]) for d in made] == [("cloud2", False), ("cloud3", False)]
     assert kubectl.changes() == []
@@ -319,3 +257,33 @@ def test_a_long_reason_is_taken_whole():
     )
     with pytest.raises(ValueError):
         Intent.parse({"action": "down", "decider": "simulator", "reason": "x" * (REASON_MOST + 1)})
+
+
+def test_a_change_that_ran_cools_down_even_when_the_read_after_it_fails(tmp_path, caplog):
+    """The cordon ran but reading the node after it failed: the worker changed, so the cooldown starts, and the
+    error is still in the log and the decision. A cordon that failed itself starts none."""
+    kubectl, clock = fake(node("cloud2", cordoned=True)), Clock()
+
+    def run(arguments):
+        answer = kubectl(arguments)
+        if kubectl.changes():  # the cordon ran: every read after it fails
+            kubectl.fail = ("get",)
+        return answer
+
+    config = DcVitroConfig(dry_run=False, cooldown_seconds=60)
+    executor = Executor(config, tmp_path, run, clock)
+    with caplog.at_level("WARNING"):
+        [decided] = executor.submit(auto())
+    assert (decided["node"], decided["executed"], decided["confirmed"]) == ("cloud1", True, False)
+    assert decided["error"] == "Error from server (Forbidden)"
+    assert "cordon cloud1 failed: Error from server (Forbidden)" in caplog.text
+    assert recorded(tmp_path)[0]["error"] == "Error from server (Forbidden)"
+    [refused] = executor.submit(auto("up"))
+    assert refused["refused"].startswith("cooling down")
+
+    failing = fake(fail=("cordon",))
+    (tmp_path / "failed").mkdir()
+    executor = Executor(config, tmp_path / "failed", failing, Clock())
+    [failed] = executor.submit(auto())
+    assert (failed["executed"], failed["error"]) == (False, "Error from server (Forbidden)")
+    assert executor.submit(auto())[0]["refused"] is None  # no cooldown: tried again

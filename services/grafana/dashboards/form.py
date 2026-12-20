@@ -73,10 +73,13 @@ BOX = """.lever { height: 100%; display: flex; flex-direction: column; justify-c
 .lever i { font-style: normal; }
 .lever a { font-size: 11px; color: #8e8e8e; white-space: nowrap; }
 .lever:hover a { color: #6e9fff; }
-.lever[data-cpu="on"] .power { display: none; }"""
+.lever[data-cpu="on"] .power { display: none; }
+.lever[data-clock="observed"] .replay { display: none; }"""
 # a box, once clicked: larger, over the screen, with what its levers take; and a change sent, pulsing
 OPEN = """/* a box of the power model's calibration, on a twin that calibrates its CPU profiles instead (group) */
 [data-viz-panel-key]:has(.lever.power[data-cpu="on"]) { display: none; }
+/* a box that changes the topology, on a live run, whose topology is its cluster's (group) */
+[data-viz-panel-key]:has(.lever.replay[data-clock="observed"]) { display: none; }
 .opendt-lever { position: absolute; z-index: 1000; display: flex; flex-direction: column; gap: 6px;
   padding: 12px; background: var(--panel); border: 1px solid #3d71d9; border-radius: 2px; color: var(--ink);
   font-size: 14px; }
@@ -111,33 +114,42 @@ def value(element):
     return "<i" + "".join(f' data-{k}="{v}"' for k, v in data.items()) + f">{{{{{key}}}}}</i>"
 
 
-CPU_HIDES = ' class="power"'  # a lever hidden while the twin calibrates its CPU profiles (group)
-
-
 def screen_link(uid):
     return f"/d/{uid}?${{__url_time_range}}&${{window:queryparam}}&${{markers:queryparam}}&kiosk"
 
 
-def group(title, levers, link=None, note="", shown=(), power=()):
+def group(title, levers, link=None, note="", shown=(), power=(), replay=()):
     """Levers of a category in a box, as values of the twin's: each its name and its value now (two: from-to); a
     click opens the box larger, with what they take, and Apply, once confirmed, sends the changes to the twin (from
     the browser, to the API's port); `levers`: (name, elements); `link`: (text, address); `note`: under them;
     `shown`: (name, key), the twin's values shown first, set in its config only; `power`: the names of the levers
     of the power model's calibration, or True for the whole box, hidden on a twin that calibrates its jobs' CPU
-    profile instead (the in-vitro datacenter's, cpu_calibration on), where they change nothing it shows."""
+    profile instead (the in-vitro datacenter's, cpu_calibration on), where they change nothing it shows; `replay`:
+    the same for the levers of the topology, hidden on a live run (clock_mode observed), whose topology is its
+    cluster's."""
     lines = "".join(f"<p><small>{name}</small><b>{{{{{key}}}}}</b></p>" for name, key in shown)
-    marked = set() if power is True else set(power)
+
+    def hides(name):
+        kinds = [
+            k
+            for k, names in (("power", power), ("replay", replay))
+            if names is not True and name in names
+        ]
+        return f' class="{" ".join(kinds)}"' if kinds else ""
+
     lines += "".join(
-        f'<p data-name="{name}"{CPU_HIDES if name in marked else ""}>'
+        f'<p data-name="{name}"{hides(name)}>'
         f"<small>{name}</small><b>{'-'.join(map(value, elements))}</b></p>"
         for name, elements in levers
     )
     more = f'<a data-href="{screen_link(link[1])}">{link[0]}</a>' if link else ""
     keys = [key for _, key in shown] + [e["id"] for _, elements in levers for e in elements]
     keys += ["cpu_calibration"] if power else []
-    whole = " power" if power is True else ""
+    keys += ["clock_mode"] if replay else []
+    whole = "".join(f" {k}" for k, names in (("power", power), ("replay", replay)) if names is True)
     return text(
-        f'<div class="lever{whole}" data-cpu="{{{{cpu_calibration}}}}"><small>{title} <a>✎</a></small>'
+        f'<div class="lever{whole}" data-cpu="{{{{cpu_calibration}}}}" data-clock="{{{{clock_mode}}}}">'
+        f"<small>{title} <a>✎</a></small>"
         f"{lines}{more}{note}</div>",
         script(
             *(["links.js"] if link else []),
@@ -154,8 +166,8 @@ def group(title, levers, link=None, note="", shown=(), power=()):
 
 
 def scaler(title="Workers"):
-    """The in-vitro datacenter's workers in a box: those taking jobs, of all; the automation that decides them (On,
-    by its decider; Paused; Held after a manual change); and whether a decision runs kubectl (Live) or is only
+    """The in-vitro datacenter's workers in a box: those taking jobs, of all; the automation that decides them (On;
+    Paused; Held after a manual change); and whether a decision runs kubectl (Live) or is only
     logged (Dry run). A click opens the box larger, to pause or resume the automation, and with the operator's
     override: each worker now and its own change, one worker fewer (cordon) or more (uncordon), and Reset all, sent
     to the API once confirmed (from the browser, to the API's port)."""

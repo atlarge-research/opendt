@@ -90,6 +90,19 @@ def test_no_last_row(api):
     assert refused.value.status_code == 422 and not api
 
 
+def test_a_live_run_keeps_the_topology_of_its_cluster(api, run_dir):
+    """On a live run (a vitro folder), dc-vitro sends the twin its cluster's topology: Hosts and the Topology
+    table answer 409 and publish none."""
+    (run_dir / "vitro").mkdir()
+    for change in (
+        lambda: main.control(levers.Control(hosts=277)),
+        lambda: main.edit_hosts(hosts.Row(id=1, count=138)),
+    ):
+        with pytest.raises(HTTPException) as refused:
+            change()
+        assert refused.value.status_code == 409 and not api
+
+
 def test_control_speed(api):
     main.control(levers.Control(speed_factor=300))
     [(topic, message, key)] = api
@@ -292,6 +305,53 @@ def test_datacenter_as_observed(api, run_dir):
         main.get_datacenter(start=datetime(2026, 11, 27, 21, 30, 4, tzinfo=UTC), points=1000)
     )
     assert [row["jobs_waiting"] for row in late] == [4, 5]
+
+
+def test_datacenter_while_its_last_line_is_still_being_written(api, run_dir):
+    """dc-vitro appends a cluster state while the API reads: only the whole lines are records, and the next query
+    has the line once it is whole."""
+    rows = [
+        {"timestamp": f"2026-11-27T21:30:0{n}+00:00", "jobs_waiting": n, "jobs_running": 0}
+        | {"workers": 6, "workers_taking_jobs": 3}
+        for n in range(3)
+    ]
+    whole = "".join(json.dumps(r) + "\n" for r in rows)
+    cut = len(json.dumps(rows[-1])) // 2
+    path = run_dir / "vitro" / "observed.jsonl"
+    path.parent.mkdir()
+    path.write_text(whole[: -cut - 1])  # the last line half written
+    assert [row["jobs_waiting"] for row in data(main.get_datacenter(points=1000))] == [0, 1]
+    path.write_text(whole)
+    assert [row["jobs_waiting"] for row in data(main.get_datacenter(points=1000))] == [0, 1, 2]
+
+
+def test_datacenter_from_a_time_without_a_zone(api, run_dir):
+    """A start or end without a time zone is taken for UTC, as for the other endpoints."""
+    rows = [
+        {"timestamp": f"2026-11-27T21:30:0{n}+00:00", "jobs_waiting": n, "jobs_running": 0}
+        | {"workers": 6, "workers_taking_jobs": 3}
+        for n in range(6)
+    ]
+    (run_dir / "vitro").mkdir()
+    (run_dir / "vitro" / "observed.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    between = main.get_datacenter(
+        start=datetime(2026, 11, 27, 21, 30, 2), end=datetime(2026, 11, 27, 21, 30, 4), points=1000
+    )
+    assert [row["jobs_waiting"] for row in data(between)] == [2, 3, 4]
+
+
+def test_one_reader_of_jsonl_files(tmp_path):
+    """The API's JSONL files have one reader: a broken line is left out, and so is a last line without its end,
+    until it has it."""
+    from api import cpu, decider, usage
+
+    assert cpu.lines is decider.lines is usage.lines is twin.lines
+    path = tmp_path / "records.jsonl"
+    assert twin.lines(path) == []
+    path.write_text('{"n": 1}\nnot json\n[2]\n{"n": 3}')  # the last one not ended yet
+    assert twin.lines(path) == [{"n": 1}]
+    path.write_text('{"n": 1}\nnot json\n[2]\n{"n": 3}\n')
+    assert twin.lines(path) == [{"n": 1}, {"n": 3}]
 
 
 def test_datacenter_the_last_hours_by_the_clock(api, run_dir):
@@ -503,8 +563,7 @@ def test_observation_workers_and_automation(dc_vitro):
 @pytest.mark.parametrize(
     "saved, shown",
     [
-        ({"enabled": True, "decider": "queue-policy"}, "On (queue-policy)"),
-        ({"enabled": True, "decider": None}, "On"),
+        ({"enabled": True}, "On"),
         ({"enabled": False}, "Paused"),
         ({"enabled": True, "held_until": "2999-01-01T20:15:00+00:00"}, "Held until 20:15:00"),
         ({"enabled": True, "cooling_until": "2999-01-01T20:01:00+00:00"}, "Cooling until 20:01:00"),

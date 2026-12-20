@@ -33,6 +33,7 @@ def write_window(
     jobs=JOBS,
     scheduler=None,
     r=4.0,
+    completed=0,
 ):
     """Window n ends `minutes` after T0; OpenDC output every 150 s, up to one sample past the end;
     the jobs' times from the run of the whole jobs (future/)."""
@@ -50,7 +51,7 @@ def write_window(
             "hosts_up": hosts,
             "tasks_pending": 0,
             "tasks_active": active,
-            "tasks_completed": 0,
+            "tasks_completed": completed,
         }
     ).to_parquet(out / "service.parquet")
     # two hosts, at 20% and 60% CPU; 16 cores at 2,100 MHz each, the busier one demanding 12 of them,

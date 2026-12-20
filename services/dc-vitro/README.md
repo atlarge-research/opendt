@@ -32,6 +32,17 @@ container is still being read waits, with the jobs after it, for a later poll, n
 10 s, or with a measurement that is not valid (fewer than two readings, no run time, a counter that went back),
 it goes without one.
 
+### Requirements
+
+The CPU measurement works only when both hold:
+
+- **The workers use cgroup v1.** The reader reads `/sys/fs/cgroup/cpuacct/cpuacct.usage`, which cgroup v2 does
+  not have.
+- **The job's container (`cpu_container`) has `python3`.** The reader runs in it, through
+  `kubectl exec ... -- python3`.
+
+When either is missing, no job gets a measurement, and each job goes onto `dc.workload` without one.
+
 ## Decisions
 
 Decisions are made **automatically, by a decider**. The operator can override them from the control panel's
@@ -42,37 +53,8 @@ The Decisions log and the graphs' markers show it: blue for a decider's (Automat
 
 ### Plugging in a decider
 
-**In process.** Name a factory in the configuration:
-
-```yaml
-services:
-  dc-vitro:
-    decider: my_package.policy:make   # make(config) returns the decider
-    decide_seconds: 30
-```
-
-The decider has a `name` and is called with an `Observation` every `decide_seconds`. It returns an `Intent`, or
-None to change nothing:
-
-```python
-from dc_vitro.automation import Intent, Observation
-
-
-class QueuePolicy:
-    name = "queue-policy"
-
-    def __call__(self, observation: Observation) -> Intent | None:
-        waiting = (observation.cluster or {}).get("jobs_waiting") or 0
-        if waiting and any(not w.schedulable and w.ready for w in observation.workers):
-            return Intent("up", self.name, reason=f"{waiting} jobs waiting")
-        return None
-
-
-def make(config):
-    return QueuePolicy()
-```
-
-**From outside.** A decision-making service uses OpenDT's API (http://localhost:3001/docs):
+A decider is a decision-making service outside dc-vitro (the simulator's decision maker, `decide_url`). It uses
+OpenDT's API (http://localhost:3001/docs):
 
 | Request | What it does |
 |---------|--------------|

@@ -33,7 +33,9 @@ info:
   co2-box: The emission rate now, resulting from OpenDT's power draw and the grid carbon intensity.
   power-group: >-
     The datacenter's telemetry on power draw (ground truth), OpenDT's prediction, and their gap, in the latest
-    sample; below 0, OpenDT under-estimates.
+    sample; below 0, OpenDT under-estimates. On a live run nothing measures power: OpenDT's values are estimates
+    from the YAML config's idle_power and max_power per worker (by default 100 W idle, 200 W at full load), and
+    Ground truth and Gap show N/A.
   jobs-group: >-
     Few hosts in use means over-provisioning, where energy (and thus, money) is wasted by idle infrastructure. Many
     jobs waiting (a low share running) means under-provisioning, which could lead to performance concerns, system

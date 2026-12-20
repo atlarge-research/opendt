@@ -13,7 +13,6 @@ from odt_common.config import DecisionPolicy, SimulatorConfig
 from odt_common.models import Topology
 from odt_common.odc_runner import OpenDCRunner
 from simulator.decision import (
-    BETWEEN_JOBS,
     LEAST_REMAINING,
     DecisionMaker,
     Job,
@@ -154,7 +153,7 @@ def test_the_trend_of_the_arrivals():
 
 
 def test_the_workers_the_arriving_jobs_keep_busy():
-    # 15 jobs in the last 2 minutes, one every 8 s, each 28 s and BETWEEN_JOBS on a worker: 3.875 workers
+    # 15 jobs in the last 2 minutes, one every 8 s, each 28 s and 3 s between jobs on a worker: 3.875 workers
     assert needed({"image-batch": 15}, {"image-batch": 28}) == pytest.approx(15 / 120 * 31)
     assert needed({}, {}) == 0
     kinds = needed({"image-batch": 4, "video": 2}, {"image-batch": 27, "video": 57})
@@ -270,7 +269,7 @@ def test_the_scenarios_of_a_cluster_state(tmp_path):
 
 def test_no_down_unless_the_workers_left_keep_up_with_the_arrivals(tmp_path):
     """A worker without a job right now is not closed while the jobs arriving need it: those submitted in
-    the last 2 minutes, each holding a worker for its run time and BETWEEN_JOBS, must fit the workers left."""
+    the last 2 minutes, each holding a worker for its run time and between_jobs_seconds, must fit the workers left."""
     names = ["cloud0", "cloud1", "cloud2", "cloud3"]
     busy = [job(n, 20, 10, f"cloud{n}") for n in range(3)]  # cloud3 has no job right now
 
@@ -428,10 +427,10 @@ def test_down_when_fewer_workers_still_meet_the_goal(tmp_path):
 
 
 def test_a_worker_starts_its_next_job_a_few_seconds_after_the_last(tmp_path):
-    """BETWEEN_JOBS pass on a worker from a job's end to the next one's start, once per job: the next job
+    """between_jobs_seconds pass on a worker from a job's end to the next one's start, once per job: the next job
     starts that much later, and no job takes longer itself, running or waiting."""
     made, hosts = maker(tmp_path), topology("cloud0")
-    assert BETWEEN_JOBS == 3
+    assert DecisionPolicy().between_jobs_seconds == 3
     # one job submitted 30 s ago that runs 20 s more; two that wait: the first starts at 20 + 3 and is done
     # at 83, the second starts at 83 + 3 and is done at 146
     jobs = [
@@ -451,6 +450,47 @@ def test_a_worker_starts_its_next_job_a_few_seconds_after_the_last(tmp_path):
     assert 10 + 60 <= first < 10 + 60 + 1
 
 
+def test_the_time_between_two_jobs_is_the_policys(tmp_path):
+    """between_jobs_seconds (3 by default) holds a worker longer than its job runs: in the simulated scenarios,
+    in the workers the arriving jobs need, and so in whether a down may be."""
+    hosts = topology("cloud0")
+    jobs = [
+        Job("running", "image-batch", -30, 20, 1, 512, "cloud0"),
+        Job("first", "image-batch", -10, 60, 1, 512),
+        Job("second", "image-batch", -5, 60, 1, 512),
+    ]
+    for between in (0, 3, 10):
+        policy = LEGACY.model_copy(update={"between_jobs_seconds": between})
+        made = maker(tmp_path / str(between), policy=policy)
+        times = made.turnarounds("same", ["cloud0"], jobs, NOW, hosts, None)
+        # the first waiting job starts `between` after the running one, the second `between` after the first
+        assert times == pytest.approx(
+            [30 + 20, 10 + 20 + between + 60, 5 + 20 + 2 * (between + 60)], abs=0.01
+        )
+        assert needed({"image-batch": 12}, {"image-batch": 28}, None, between) == pytest.approx(
+            12 / 120 * (28 + between)
+        )
+
+    # 12 jobs in 2 minutes, 28 s each: with 3 s between jobs they keep 3.1 workers busy, so three would not
+    # keep up and four stay; with none, 2.8, and the idle fourth can be closed
+    names = ["cloud0", "cloud1", "cloud2", "cloud3"]
+    busy = [job(n, 20, 10, f"cloud{n}") for n in range(3)]
+
+    def actions(between):
+        policy = LEGACY.model_copy(update={"between_jobs_seconds": between})
+        folder = tmp_path / f"down{between}"
+        folder.mkdir()
+        made = maker(folder, run_time=28, opendc=False, workers=4, policy=policy)
+        made.turnarounds = lambda *_: [1.0]
+        for n in range(9):
+            made.completed(f"image-batch-earlier{n}", NOW - timedelta(seconds=30 + 8 * n), 28)
+        record = made.observe(state(names, ["cloud4"], running=busy), topology("cloud0"))
+        return [s["action"] for s in record["scenarios"]], record["workers_needed"]
+
+    assert actions(3) == (["same", "up"], 3.1)
+    assert actions(0) == (["down", "same", "up"], 2.8)
+
+
 def test_a_job_on_a_cordoned_worker_takes_no_worker(tmp_path):
     """A job that finishes on a cordoned worker is counted, but leaves the workers of the scenario free."""
     made = maker(tmp_path, opendc=False)
@@ -467,8 +507,27 @@ def test_a_job_on_a_cordoned_worker_takes_no_worker(tmp_path):
             "within_goal": 0,
             "share": 0.0,
             "meets": False,
+            "turnaround_p50_s": 180.0,
         }
     ]
+
+
+def test_a_cluster_state_older_than_30_s_is_refused_with_a_warning(tmp_path, caplog):
+    """A state 31 s old is not decided from, and the log says when it was, the time now (UTC) and the seconds
+    between; a current state is decided from as before."""
+    made = maker(tmp_path, opendc=False)
+    made.turnarounds = lambda *_: [1.0]
+    hosts = topology("cloud0")
+    old = state(["cloud0"], seconds=-31)
+    with caplog.at_level(logging.WARNING, logger="simulator.decision"):
+        assert made.observe(old, hosts) is None
+    [warning] = [r for r in caplog.records if r.levelno == logging.WARNING]
+    message = warning.getMessage()
+    assert old["timestamp"] in message and NOW.isoformat() in message and "31 s" in message
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="simulator.decision"):
+        assert made.observe(state(["cloud0"]), hosts)["recommended"] == "same"
+    assert not [r for r in caplog.records if r.levelno == logging.WARNING]
 
 
 def test_no_evaluation_that_would_mislead(tmp_path):
@@ -700,6 +759,24 @@ def test_an_overloaded_datacenter_opens_as_many_as_help(tmp_path):
     assert "up+2 comes closest" in record["reason"]
 
 
+def test_when_every_scenario_meets_none_of_the_goal_the_fastest_to_clear_the_queue_is_taken(
+    tmp_path,
+):
+    """Overloaded, every scenario has 0% within the goal: the one with the lowest median turnaround, which
+    clears the queue fastest, not the fewest workers; of as fast ones the fewest workers, and never a down."""
+    policy = LEGACY.model_copy(update={"max_step_up": 3})
+    made = maker(tmp_path, opendc=False, policy=policy)
+    median = {"same": 900.0, "up": 600.0, "up+2": 400.0, "up+3": 400.0}
+    made.turnarounds = lambda action, *_: [median[action]] * 10
+    record = made.observe(state(["cloud0"], ["cloud1", "cloud2", "cloud3"]), topology("cloud0"))
+    assert [s["share"] for s in record["scenarios"]] == [0, 0, 0, 0]
+    assert (record["recommended"], record["recommended_step"]) == ("up", 2)
+    assert [s["turnaround_p50_s"] for s in record["scenarios"]] == [900, 600, 400, 400]
+    down = {**scenario("down", 1, 0.0), "turnaround_p50_s": 100.0}
+    same = {**scenario("same", 2, 0.0), "turnaround_p50_s": 500.0}
+    assert recommend([down, same], LEGACY)[0]["action"] == "same"
+
+
 def test_the_trend_forecasts_once_four_bins_are_seen(tmp_path):
     """The forecast is flat until 2 minutes of arrivals have been seen; then it follows their trend."""
     # the trend, 4 minutes ahead
@@ -729,10 +806,9 @@ def test_the_trend_forecasts_once_four_bins_are_seen(tmp_path):
     )
 
 
-def test_in_the_deadline_order_a_late_job_waits_behind_those_that_can_still_make_it(tmp_path):
-    """One worker; a job that waits since 100 s (it misses 120 s whenever it starts) and one that waits since
-    5 s, each 60 s. By submission, the late one runs first, and both miss; in the deadline order, the other
-    one makes it."""
+def test_waiting_jobs_start_in_the_order_they_were_submitted(tmp_path):
+    """One worker; a job that waits since 100 s and one that waits since 5 s, each 60 s: by submission, as
+    Kubernetes starts pending pods, the older one runs first, and both miss 120 s."""
     hosts = topology("cloud0")
     jobs = [
         Job("late", "image-batch", -100, 60, 1, 512),
@@ -740,13 +816,7 @@ def test_in_the_deadline_order_a_late_job_waits_behind_those_that_can_still_make
     ]
     fifo = maker(tmp_path / "fifo").turnarounds("same", ["cloud0"], jobs, NOW, hosts, None)
     assert fifo == pytest.approx([100 + 60, 5 + 63 + 60], abs=0.01)
-    deadline = LEGACY.model_copy(update={"queue_order": "deadline"})
-    made = maker(tmp_path / "deadline", policy=deadline)
-    # in the order OpenDC placed them: the fresh one first
-    fresh, late = made.turnarounds("same", ["cloud0"], jobs, NOW, hosts, None)
-    assert fresh == pytest.approx(5 + 60, abs=0.01)
-    assert late == pytest.approx(100 + 63 + 60, abs=0.01)
-    assert share([late, fresh]) == 0.5 and share(fifo) == 0
+    assert share(fifo) == 0
 
 
 def test_the_simulator_sends_how_many_workers_to_open(tmp_path, scale_api):
@@ -905,3 +975,50 @@ def test_a_scenario_without_its_task_export_fails_alone(tmp_path):
     assert made.turnarounds("same", ["cloud0"], [], NOW, topology("cloud0"), None) == []
     record = made.observe(state(["cloud0"], waiting=waiting), topology("cloud0"))
     assert record is not None and record["reason"] == "OpenDC failed on a scenario"
+
+
+def test_on_workers_that_run_several_jobs_the_need_counts_their_slots(tmp_path):
+    """Continuum's reference workers have 5 cores: at OpenDC's allocation ratio of 0.8, four 1-CPU jobs fit on
+    one. Four jobs on 1 of 4 workers then need about 1.05 workers, not 4.2, and a down is offered."""
+    made = maker(tmp_path, run_time=123, opendc=False, workers=4)
+    made.turnarounds = lambda *_: [1.0]
+    names = ["cloud0", "cloud1", "cloud2", "cloud3"]
+    five = topology(*names)
+    for host in five.clusters[0].hosts:
+        host.cpu.coreCount = 5
+    running = [job(n, 20, 10, "cloud0") for n in "abcd"]
+    record = made.observe(state(names, running=running), five, None)
+    assert record["workers_needed"] == pytest.approx(1.05)
+    assert "down" in [s["action"] for s in record["scenarios"]]
+
+
+def test_the_default_policy_evaluates_a_cluster_state(tmp_path):
+    """DecisionPolicy() as it ships, with the real OpenDC: two busy workers, one job waiting, two ready cordoned
+    workers. The scenarios are the same and up to max_step_up (3) more, of the two there are; the forecast is
+    flat, as fewer than four bins are seen, at the 0.8 quantile over a dynamic horizon; the goal is planned for
+    97%. Every scenario meets it, but with no worker idle the reserve opens one: up by 1."""
+    policy = DecisionPolicy()
+    made = maker(tmp_path, run_time=60, workers=2, policy=policy)
+    names = ["cloud0", "cloud1"]
+    running = [job("a", 21, 20, "cloud0"), job("b", 31, 30, "cloud1")]
+    record = made.observe(
+        state(names, ["cloud2", "cloud3"], [job("c", 10)], running), topology(*names), None
+    )
+    assert [(s["action"], s["step"], s["workers"]) for s in record["scenarios"]] == [
+        ("same", 0, 2),
+        ("up", 1, 3),
+        ("up", 2, 4),
+    ]
+    assert all(s["jobs"] == 8 and s["meets"] for s in record["scenarios"])
+    forecast = record["forecast"]
+    assert (forecast["method"], forecast["quantile"], forecast["horizon_s"]) == ("flat", 0.8, 150)
+    assert record["workers_floor"] == 3  # the two busy workers and one in reserve
+    assert (record["recommended"], record["recommended_step"], record["recommended_workers"]) == (
+        "up",
+        1,
+        3,
+    )
+    assert record["reason"] == (
+        "same has the fewest workers that meet the goal of 95% of the jobs within 120 s, planned for 97%: "
+        "same (2 workers) 100%, up (3 workers) 100%, up+2 (4 workers) 100%; up keeps 1 worker idle in reserve"
+    )
