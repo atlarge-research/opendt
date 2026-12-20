@@ -472,6 +472,24 @@ def test_a_job_on_a_cordoned_worker_takes_no_worker(tmp_path):
     ]
 
 
+def test_a_cluster_state_older_than_30_s_is_refused_with_a_warning(tmp_path, caplog):
+    """A state 31 s old is not decided from, and the log says when it was, the time now (UTC) and the seconds
+    between; a current state is decided from as before."""
+    made = maker(tmp_path, opendc=False)
+    made.turnarounds = lambda *_: [1.0]
+    hosts = topology("cloud0")
+    old = state(["cloud0"], seconds=-31)
+    with caplog.at_level(logging.WARNING, logger="simulator.decision"):
+        assert made.observe(old, hosts) is None
+    [warning] = [r for r in caplog.records if r.levelno == logging.WARNING]
+    message = warning.getMessage()
+    assert old["timestamp"] in message and NOW.isoformat() in message and "31 s" in message
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="simulator.decision"):
+        assert made.observe(state(["cloud0"]), hosts)["recommended"] == "same"
+    assert not [r for r in caplog.records if r.levelno == logging.WARNING]
+
+
 def test_no_evaluation_that_would_mislead(tmp_path):
     made = maker(tmp_path, opendc=False)
     made.turnarounds = lambda *_: [1.0]

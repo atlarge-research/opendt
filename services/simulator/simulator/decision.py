@@ -308,7 +308,14 @@ class DecisionMaker:
         self.submitted = {name: time for name, time in self.submitted.items() if time > earliest}
         if self.decided and now - self.decided < self.every:
             return None
-        if topology is None or self.now() - now > STATE_MAX_AGE:
+        if topology is None:
+            return None
+        current = self.now()
+        if current - now > STATE_MAX_AGE:
+            logger.warning(
+                f"Refused a cluster state from {now.isoformat()}: it is {current.isoformat()} (UTC), "
+                f"{(current - now).total_seconds():g} s later, more than {STATE_MAX_AGE.seconds} s"
+            )
             return None
         self.decided = now
         record = self.evaluate(state, now, topology, scheduler)
