@@ -227,11 +227,18 @@ def job_times(window: Path) -> pd.DataFrame:
 @cache
 def kept(window: Path) -> pd.DataFrame:
     """The jobs the cluster finished before the last scale change, which the window does not simulate: with
-    the times of the last window before the change (and of the changes before it); none on a replay."""
+    the times of the last window before the change (and of the changes before it), or, for those no window had
+    yet (done), the times the cluster ran them; none on a replay."""
     changed = window / "changed.json"
     if not changed.exists():
         return job_times(window).iloc[:0]
-    earlier = every_job(window.parent / json.loads(changed.read_text())["before"])
+    change = json.loads(changed.read_text())
+    earlier = every_job(window.parent / change["before"])
+    if done := change.get("done"):
+        done = pd.DataFrame(done)
+        for time in ("submit", "start", "finish"):
+            done[time] = pd.to_datetime(done[time], utc=True, format="ISO8601")
+        earlier = pd.concat([earlier, done], ignore_index=True)
     return earlier[~earlier["task_id"].isin(job_times(window)["task_id"])]
 
 

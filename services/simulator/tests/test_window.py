@@ -51,7 +51,7 @@ def service(tmp_path):
     s.replay_until = {}
     s.completed_at, s.clock, s.changed_at = {}, None, None
     s.last_window = s.before = None
-    s.last_ids, s.left_out = set(), set()
+    s.last_ids, s.left_out, s.done = set(), set(), []
     s.scheduler = None
     s.cpu_profiles, s.decision, s.decide_url = {}, None, None
     s.calibrator = CpuCalibrator(s.cpu_profiles)
@@ -241,10 +241,19 @@ def test_after_a_scale_change_the_jobs_the_cluster_finished_keep_their_result(tm
         return s.seen, s.marks
 
     (before, after, again), marks = simulator(live=True)
-    assert before[1] == [1, 2, 3] and after[1] == [4, 5, 6] and again[1] == [7]
-    # the API takes the jobs left out from the window before the change
+    # job 6 does not wait or run again on 1 worker
+    assert before[1] == [1, 2, 3] and after[1] == [4, 5] and again[1] == [7]
+    # the API takes the jobs left out from the window before the change, and job 6 with the cluster's times
     at = [(T0 + timedelta(minutes=m)).isoformat() for m in (12, 21)]
-    assert marks == [None, {"at": at[0], "before": "run_1"}, {"at": at[1], "before": "run_2"}]
+    six = {"task_id": 6} | {
+        key: (T0 + timedelta(minutes=m)).isoformat()
+        for key, m in (("submit", 7), ("start", 8), ("finish", 9))
+    }
+    assert marks == [
+        None,
+        {"at": at[0], "before": "run_1", "done": [six]},
+        {"at": at[1], "before": "run_2", "done": []},
+    ]
     (before, after, again), marks = simulator(live=False)
     assert marks == [None, None, None]
     assert before[1] == [1, 2, 3] and again[1] == [1, 2, 3, 4, 5, 6, 7]

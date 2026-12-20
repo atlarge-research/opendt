@@ -60,6 +60,14 @@ def profiled(task: Task, cores: float) -> Task:
     return task.model_copy(update={"fragments": [whole]})
 
 
+def ran(task: Task, finished: datetime) -> dict[str, Any]:
+    """A job the cluster finished, as the API keeps it: submitted, started (its run time before the finish),
+    and finished."""
+    started = finished - timedelta(milliseconds=task.duration)
+    times = {"submit": task.submission_time, "start": started, "finish": finished}
+    return {"task_id": task.id} | {key: time.isoformat() for key, time in times.items()}
+
+
 def failure(error: Exception) -> str:
     """Why a request to the scale API failed: the API's own detail when it answered one (e.g., kubectl's
     error), "timed out" when it did not answer in time, else the error."""
@@ -237,6 +245,8 @@ class SimulationService:
         self.last_ids: set[int] = set()  # the jobs of the last window
         # the jobs finished before a scale change, kept by a window before it
         self.left_out: set[int] = set()
+        # of those, the ones no window had yet, with the times the cluster ran them: changed.json gives them to the API
+        self.done: list[dict[str, Any]] = []
         self.resuming = last_window is not None
         self.replay_until: dict[
             TopicPartition, int
@@ -283,7 +293,7 @@ class SimulationService:
             break
         if self.changed_at:
             # what the API keeps of the jobs left out: the window before the change ran them
-            changed = {"at": self.changed_at.isoformat(), "before": self.before}
+            changed = {"at": self.changed_at.isoformat(), "before": self.before, "done": self.done}
             (run_dir / "changed.json").write_text(json.dumps(changed))
         cached = self.result_cache.can_reuse(topology, self.scheduler, len(tasks), end)
         if cached:
@@ -469,10 +479,14 @@ class SimulationService:
             and self.simulated_topology not in (None, new)
         ):
             self.changed_at, self.before = self.clock, self.last_window
-            # of the last window's jobs, those done by now; a job no window had yet stays in
-            self.left_out |= {
-                i for i in self.last_ids if self.completed_at.get(i, self.clock) < self.clock
-            }
+            # every job done by now; one no window had yet keeps the times the cluster ran it
+            tasks = {t.id: t for t in self.task_accumulator.get_all_tasks()}
+            finished = {i for i in tasks if self.completed_at.get(i, self.clock) < self.clock}
+            self.done = [
+                ran(tasks[i], self.completed_at[i])
+                for i in sorted(finished - self.last_ids - self.left_out)
+            ]
+            self.left_out |= finished
             logger.info(
                 f"Scale change at {self.clock.isoformat()}: the jobs finished before it keep their result"
             )
