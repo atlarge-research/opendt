@@ -32,6 +32,17 @@ container is still being read waits, with the jobs after it, for a later poll, n
 10 s, or with a measurement that is not valid (fewer than two readings, no run time, a counter that went back),
 it goes without one.
 
+### Requirements
+
+The CPU measurement works only when both hold:
+
+- **The workers use cgroup v1.** The reader reads `/sys/fs/cgroup/cpuacct/cpuacct.usage`, which cgroup v2 does
+  not have.
+- **The job's container (`cpu_container`) has `python3`.** The reader runs in it, through
+  `kubectl exec ... -- python3`.
+
+When either is missing, no job gets a measurement, and each job goes onto `dc.workload` without one.
+
 ## Decisions
 
 Decisions are made **automatically, by a decider**. The operator can override them from the control panel's
