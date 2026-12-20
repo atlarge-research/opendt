@@ -263,7 +263,8 @@ class Executor:
                 "refused": refused,
             }
             decisions = [decision | made for decision in decisions]
-            if any(d["node"] and not d["error"] for d in decisions):  # a change, or a dry run's
+            # a change kubectl ran (also when reading the node after it failed), or a dry run's
+            if any(d["node"] and (d["executed"] or not d["error"]) for d in decisions):
                 now = self.now()
                 self.cooling_until = now + timedelta(seconds=self.config.cooldown_seconds)
                 if intent.by == MANUAL:

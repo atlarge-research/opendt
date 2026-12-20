@@ -319,3 +319,33 @@ def test_a_long_reason_is_taken_whole():
     )
     with pytest.raises(ValueError):
         Intent.parse({"action": "down", "decider": "simulator", "reason": "x" * (REASON_MOST + 1)})
+
+
+def test_a_change_that_ran_cools_down_even_when_the_read_after_it_fails(tmp_path, caplog):
+    """The cordon ran but reading the node after it failed: the worker changed, so the cooldown starts, and the
+    error is still in the log and the decision. A cordon that failed itself starts none."""
+    kubectl, clock = fake(node("cloud2", cordoned=True)), Clock()
+
+    def run(arguments):
+        answer = kubectl(arguments)
+        if kubectl.changes():  # the cordon ran: every read after it fails
+            kubectl.fail = ("get",)
+        return answer
+
+    config = DcVitroConfig(dry_run=False, cooldown_seconds=60)
+    executor = Executor(config, tmp_path, "queue-policy", run, clock)
+    with caplog.at_level("WARNING"):
+        [decided] = executor.submit(auto())
+    assert (decided["node"], decided["executed"], decided["confirmed"]) == ("cloud1", True, False)
+    assert decided["error"] == "Error from server (Forbidden)"
+    assert "cordon cloud1 failed: Error from server (Forbidden)" in caplog.text
+    assert recorded(tmp_path)[0]["error"] == "Error from server (Forbidden)"
+    [refused] = executor.submit(auto("up"))
+    assert refused["refused"].startswith("cooling down")
+
+    failing = fake(fail=("cordon",))
+    (tmp_path / "failed").mkdir()
+    executor = Executor(config, tmp_path / "failed", "queue-policy", failing, Clock())
+    [failed] = executor.submit(auto())
+    assert (failed["executed"], failed["error"]) == (False, "Error from server (Forbidden)")
+    assert executor.submit(auto())[0]["refused"] is None  # no cooldown: tried again
