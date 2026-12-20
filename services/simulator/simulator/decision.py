@@ -9,7 +9,8 @@ down to the scale API when it is told to. What it aims for and how it looks ahea
   time they wait for a worker included. A job that takes longer misses it, done or not. A scenario meets it
   when it reaches plan_share, a margin over goal_share for what the forecast gets wrong.
 - The recommendation: of the scenarios that meet the goal, the one with the fewest workers. When none does,
-  the one that comes closest (the highest share; of as close ones, the fewest workers), never a down: an
+  the one that comes closest (the highest share; of as close ones, the lowest median turnaround, then the
+  fewest workers), never a down: an
   overloaded datacenter still gets the up that helps most. Either way, at least the workers busy now and
   idle_reserve more, while there are workers to open: a job that arrives starts at once.
 - The scenarios start from the same state and get the same jobs: those running (for the time they are
@@ -209,7 +210,8 @@ def recommend(
     scenarios: list[dict], policy: DecisionPolicy | None = None, floor: int = 0
 ) -> tuple[dict | None, str]:
     """The scenario to take, and why: the one with the fewest workers that meets the goal; when none does,
-    the one that comes closest (the highest share, of as close ones the fewest workers), never a down. Then
+    the one that comes closest (the highest share, of as close ones the lowest median turnaround, then the
+    fewest workers), never a down. Then
     at least `floor` workers (the busy ones and the reserve), as near it as the scenarios go. None without
     scenarios."""
     policy = policy or DecisionPolicy()
@@ -228,8 +230,7 @@ def recommend(
         reason = f"{label(best)} has the fewest workers that meet the goal of {goal}: {shares}"
     else:
         closer = [s for s in scenarios if s["action"] != "down"] or scenarios
-        top = max(s["share"] for s in closer)
-        best = min((s for s in closer if s["share"] == top), key=lambda s: s["workers"])
+        best = min(closer, key=lambda s: (-s["share"], s.get("turnaround_p50_s", 0), s["workers"]))
         reason = f"no scenario meets the goal of {goal}, {label(best)} comes closest: {shares}"
     if best["workers"] < floor:
         # as many workers as the reserve asks for, or as many as there are
@@ -489,6 +490,7 @@ class DecisionMaker:
                 "within_goal": sum(time < policy.goal_seconds for time in times),
                 "share": round(share(times, policy.goal_seconds), 4),
                 "meets": share(times, policy.goal_seconds) >= policy.plan_share,
+                "turnaround_p50_s": round(statistics.median(times), 1) if times else 0.0,
             }
             for (action, step, names), times in zip(scenarios, results, strict=True)
         ]

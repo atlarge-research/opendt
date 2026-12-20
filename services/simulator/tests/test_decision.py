@@ -467,6 +467,7 @@ def test_a_job_on_a_cordoned_worker_takes_no_worker(tmp_path):
             "within_goal": 0,
             "share": 0.0,
             "meets": False,
+            "turnaround_p50_s": 180.0,
         }
     ]
 
@@ -698,6 +699,24 @@ def test_an_overloaded_datacenter_opens_as_many_as_help(tmp_path):
         3,
     )
     assert "up+2 comes closest" in record["reason"]
+
+
+def test_when_every_scenario_meets_none_of_the_goal_the_fastest_to_clear_the_queue_is_taken(
+    tmp_path,
+):
+    """Overloaded, every scenario has 0% within the goal: the one with the lowest median turnaround, which
+    clears the queue fastest, not the fewest workers; of as fast ones the fewest workers, and never a down."""
+    policy = LEGACY.model_copy(update={"max_step_up": 3})
+    made = maker(tmp_path, opendc=False, policy=policy)
+    median = {"same": 900.0, "up": 600.0, "up+2": 400.0, "up+3": 400.0}
+    made.turnarounds = lambda action, *_: [median[action]] * 10
+    record = made.observe(state(["cloud0"], ["cloud1", "cloud2", "cloud3"]), topology("cloud0"))
+    assert [s["share"] for s in record["scenarios"]] == [0, 0, 0, 0]
+    assert (record["recommended"], record["recommended_step"]) == ("up", 2)
+    assert [s["turnaround_p50_s"] for s in record["scenarios"]] == [900, 600, 400, 400]
+    down = {**scenario("down", 1, 0.0), "turnaround_p50_s": 100.0}
+    same = {**scenario("same", 2, 0.0), "turnaround_p50_s": 500.0}
+    assert recommend([down, same], LEGACY)[0]["action"] == "same"
 
 
 def test_the_trend_forecasts_once_four_bins_are_seen(tmp_path):
