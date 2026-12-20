@@ -430,6 +430,23 @@ def record(line: str | bytes) -> dict | None:
     return found if isinstance(found, dict) else None
 
 
+def lines(path: Path) -> list[dict]:
+    """The records of a JSONL file, the one reader of the API's: whole lines only, so a line still being written
+    (no end yet) or a broken one is left out; read once per version of the file (its time and size), so a query
+    after the line is whole has it. None without the file."""
+    if not path.exists():
+        return []
+    stat = path.stat()
+    return read_lines(path, stat.st_mtime_ns, stat.st_size)
+
+
+@lru_cache(maxsize=16)
+def read_lines(path: Path, mtime: int, size: int) -> list[dict]:
+    with path.open("rb") as file:
+        whole = file.read(size).split(b"\n")[:-1]  # after the last end of a line: one not ended yet
+    return [found for found in map(record, whole) if found]
+
+
 def decisions(run_dir: Path) -> pd.DataFrame:
     """Every decision, in time: the twin's topology changes and the scale decisions on the datacenter."""
     found = [table for table in (events(run_dir), scaled(run_dir)) if not table.empty]

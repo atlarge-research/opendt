@@ -7,12 +7,11 @@ time): applied to which workers, refused by a rail and why, unchanged, or failed
 still shows the changes dc-vitro made for it (vitro/decisions.jsonl, by the request id the simulator sent).
 """
 
-from functools import lru_cache
 from pathlib import Path
 
 import pandas as pd
 
-from api.twin import record
+from api.twin import lines
 
 # the scenarios of every evaluation have a column of their own, so a plot can follow them: up to up+3
 SCENARIOS = ("down", "same", "up", "up+2", "up+3")
@@ -54,20 +53,6 @@ def label(action: str | None, step: int | None = 1) -> str:
     if action is None:
         return "none"
     return action + (f"+{step}" if action == "up" and (step or 1) > 1 else "")
-
-
-def lines(path: Path) -> list[dict]:
-    """The records of a JSONL file, read once per version of it; none without the file."""
-    if not path.exists():
-        return []
-    stat = path.stat()
-    return read(path, stat.st_mtime_ns, stat.st_size)
-
-
-@lru_cache(maxsize=4)
-def read(path: Path, mtime: int, size: int) -> list[dict]:
-    with path.open("rb") as file:
-        return [found for found in map(record, file) if found]
 
 
 def outcomes(run_dir: Path) -> dict[str, dict]:

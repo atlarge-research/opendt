@@ -8,22 +8,9 @@ from pathlib import Path
 
 import pandas as pd
 
+from api.twin import lines
+
 PROFILE_DIGITS = 4  # as the simulator compares profiles
-
-
-def lines(path: Path) -> list[dict]:
-    """The records of a JSON-lines file; a line still being written, or broken, is left out."""
-    if not path.exists():
-        return []
-    records = []
-    for line in path.read_text().splitlines():
-        try:
-            record = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(record, dict):
-            records.append(record)
-    return records
 
 
 def calibration(run: Path, profiles: dict[str, float]) -> list[dict]:

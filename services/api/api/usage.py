@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from api.twin import last_observed, record
+from api.twin import last_observed, lines
 
 STATES = ("busy", "idle", "draining", "cordoned", "not ready")
 COUNTS = [state.replace(" ", "_") for state in STATES]
@@ -29,19 +29,6 @@ WORKER_COLUMNS = [
     "minutes_idle",
     "usage",
 ]
-
-
-def lines(path: Path) -> list[dict]:
-    if not path.exists():
-        return []
-    stat = path.stat()
-    return read(path, stat.st_mtime_ns, stat.st_size)
-
-
-@lru_cache(maxsize=4)
-def read(path: Path, mtime: int, size: int) -> list[dict]:
-    with path.open("rb") as file:
-        return [found for found in map(record, file) if found]
 
 
 def latest_observed(run_dir: Path) -> pd.Timestamp | None:

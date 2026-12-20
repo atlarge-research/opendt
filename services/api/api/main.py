@@ -308,13 +308,16 @@ def get_datacenter(
     a row without values at the window's start. The relative shortcut `window` selects 6 hours with
     `hours` and 24 hours with `day` or `week`. With neither shortcut the dashboard uses `start` and
     `end` for the same range as its other plots. No rows for a replayed workload."""
-    path = run_dir() / "vitro" / "observed.jsonl"
-    if not path.exists() or not path.stat().st_size:
+    found = twin.lines(run_dir() / "vitro" / "observed.jsonl")
+    if not found:
         return Response('{"data": []}', media_type="application/json")
     hours = hours or (window and (6 if window == "hours" else 24))
     if hours:
         start, end = pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=hours), None
-    observed = pd.read_json(path, lines=True).set_index("timestamp").sort_index()[start:end]
+    start, end = utc(start), utc(end)
+    observed = pd.DataFrame(found)
+    observed["timestamp"] = pd.to_datetime(observed["timestamp"], utc=True, format="ISO8601")
+    observed = observed.set_index("timestamp").sort_index()[start:end]
     observed = observed.iloc[:: -max(1, len(observed) // points)][::-1]
     if hours:
         observed = pd.concat([pd.DataFrame(index=pd.DatetimeIndex([start])), observed])
