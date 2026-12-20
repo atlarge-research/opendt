@@ -957,3 +957,35 @@ def test_on_workers_that_run_several_jobs_the_need_counts_their_slots(tmp_path):
     record = made.observe(state(names, running=running), five, None)
     assert record["workers_needed"] == pytest.approx(1.05)
     assert "down" in [s["action"] for s in record["scenarios"]]
+
+
+def test_the_default_policy_evaluates_a_cluster_state(tmp_path):
+    """DecisionPolicy() as it ships, with the real OpenDC: two busy workers, one job waiting, two ready cordoned
+    workers. The scenarios are the same and up to max_step_up (3) more, of the two there are; the forecast is
+    flat, as fewer than four bins are seen, at the 0.8 quantile over a dynamic horizon; the goal is planned for
+    97%. Every scenario meets it, but with no worker idle the reserve opens one: up by 1."""
+    policy = DecisionPolicy()
+    made = maker(tmp_path, run_time=60, workers=2, policy=policy)
+    names = ["cloud0", "cloud1"]
+    running = [job("a", 21, 20, "cloud0"), job("b", 31, 30, "cloud1")]
+    record = made.observe(
+        state(names, ["cloud2", "cloud3"], [job("c", 10)], running), topology(*names), None
+    )
+    assert [(s["action"], s["step"], s["workers"]) for s in record["scenarios"]] == [
+        ("same", 0, 2),
+        ("up", 1, 3),
+        ("up", 2, 4),
+    ]
+    assert all(s["jobs"] == 8 and s["meets"] for s in record["scenarios"])
+    forecast = record["forecast"]
+    assert (forecast["method"], forecast["quantile"], forecast["horizon_s"]) == ("flat", 0.8, 150)
+    assert record["workers_floor"] == 3  # the two busy workers and one in reserve
+    assert (record["recommended"], record["recommended_step"], record["recommended_workers"]) == (
+        "up",
+        1,
+        3,
+    )
+    assert record["reason"] == (
+        "same has the fewest workers that meet the goal of 95% of the jobs within 120 s, planned for 97%: "
+        "same (2 workers) 100%, up (3 workers) 100%, up+2 (4 workers) 100%; up keeps 1 worker idle in reserve"
+    )
