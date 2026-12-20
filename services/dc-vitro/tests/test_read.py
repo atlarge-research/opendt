@@ -541,3 +541,35 @@ def test_the_run_folder_has_what_the_api_reads(tmp_path):
     pending = json.loads((tmp_path / "unfinished.json").read_text())
     assert pending == {"timestamp": "2026-12-03T10:00:03+00:00", "jobs": []}
     assert [t["job"] for t in lines("tasks.jsonl")] == ["image-batch-7"]
+
+
+def test_a_failed_job_is_written_as_a_job_that_missed_the_goal(tmp_path):
+    """The observer writes no workload record for a failed job, only a job.failed event: the job goes into
+    tasks.jsonl with the status Failed, its submission as the cluster states showed it, and the event's time as
+    its end, so the goal counts it as missed rather than never seen."""
+    taking = ("cloud0", True, True)
+    running = ("job-1", "2026-12-03T09:59:00+00:00", "cloud0")
+    failed = {
+        "event_type": "job.failed",
+        "timestamp": "2026-12-03T10:00:30+00:00",
+        "details": {"kubernetes_job_uid": "u-1", "job_name": "job-1"},
+    }
+    with main.Recorder(tmp_path) as recorder:
+        recorder.record("status", cluster("2026-12-03T10:00:00+00:00", taking, active=[running]))
+        recorder.record("events", failed)
+        recorder.record(
+            "events", {**failed, "details": {"job_name": "job-2"}}
+        )  # never seen running
+    [one, two] = [json.loads(line) for line in (tmp_path / "tasks.jsonl").read_text().splitlines()]
+    assert one == {
+        "job": "job-1",
+        "id": None,
+        "submitted": "2026-12-03T09:59:00+00:00",
+        "started": None,
+        "completed": "2026-12-03T10:00:30+00:00",
+        "status": "Failed",
+        "wait_s": None,
+        "run_s": None,
+        "turnaround_s": 90.0,
+    }
+    assert (two["job"], two["status"], two["turnaround_s"]) == ("job-2", "Failed", None)

@@ -258,7 +258,8 @@ class Recorder:
     - workers.jsonl: each worker's usage (busy, idle, draining, cordoned, not ready; its jobs), a line whenever
       one of them changes, so a state holds until the next line;
     - unfinished.json: the jobs not done yet at the latest cluster state, replaced after each poll (`flush`);
-    - tasks.jsonl: each finished job, for the adaptation goal."""
+    - tasks.jsonl: each finished job, for the adaptation goal; a failed one too, from the observer's job.failed
+      event (it writes no workload record for it), so the goal counts it as missed."""
 
     def __init__(self, folder: Path):
         self.folder = folder
@@ -266,6 +267,7 @@ class Recorder:
         self.pending: dict | None = (
             None  # the jobs not done at the latest cluster state, not written yet
         )
+        self.submitted: dict[str, str] = {}  # each job not done yet, by name: its submission
 
     def __enter__(self) -> "Recorder":
         self.states = (self.folder / "observed.jsonl").open("a")
@@ -288,9 +290,18 @@ class Recorder:
                 self.workers.flush()
                 self.used = used["workers"]
             self.pending = unfinished(record)
+            for job in self.pending["jobs"]:
+                self.submitted.setdefault(job["job"], job["submitted"])
         elif topic == "workload" and (job := finished(record)):
-            self.jobs.write(json.dumps(job) + "\n")
-            self.jobs.flush()
+            self.submitted.pop(job["job"], None)
+            self.write(job)
+        elif topic == "events" and record.get("event_type") == "job.failed":
+            name = (record.get("details") or {}).get("job_name")
+            self.write(failed(name, self.submitted.pop(name, None), record.get("timestamp")))
+
+    def write(self, job: dict) -> None:
+        self.jobs.write(json.dumps(job) + "\n")
+        self.jobs.flush()
 
     def flush(self) -> None:
         """The jobs not done at the latest cluster state, once per poll: a poll of a history reads thousands of
@@ -336,6 +347,22 @@ def finished(record: dict) -> dict | None:
         "wait_s": seconds(submitted, started),
         "run_s": run,
         "turnaround_s": seconds(submitted, completed),
+    }
+
+
+def failed(name: str | None, submitted: str | None, ended: str | None) -> dict:
+    """What the task file keeps of a failed job: its submission (None if no cluster state showed it), and the
+    time the observer saw it fail as its end."""
+    return {
+        "job": name,
+        "id": None,
+        "submitted": submitted,
+        "started": None,
+        "completed": ended,
+        "status": "Failed",
+        "wait_s": None,
+        "run_s": None,
+        "turnaround_s": seconds(submitted, ended),
     }
 
 
