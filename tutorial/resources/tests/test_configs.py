@@ -2,6 +2,7 @@
 
 import json
 
+import yaml
 from conftest import REPO, TUTORIAL_DIR
 from odt_common.config import AppConfig
 from odt_common.models import Topology
@@ -30,6 +31,19 @@ def test_example_config_for_an_in_vitro_datacenter_is_valid():
     assert config.services.dc_vitro.ssh[-1] == "USER@CONTROL_NODE"
     assert config.services.simulator.decide_url
     assert config.services.dc_vitro.dry_run  # a copied example only logs the kubectl commands
+
+
+def test_dc_vitro_mounts_only_the_ssh_files_the_example_uses():
+    volumes = yaml.safe_load((REPO / "docker-compose.yml").read_text())["services"]["dc-vitro"][
+        "volumes"
+    ]
+    mounted = {v.rsplit(":", 2)[1] for v in volumes if ":/ssh" in v}
+    used = {
+        a
+        for a in AppConfig.load(REPO / "config/example.yaml").services.dc_vitro.ssh
+        if "/ssh/" in a
+    }
+    assert mounted == {a.split("=")[-1] for a in used}
 
 
 def test_topology_for_the_demo_is_surf_with_2770_hosts():

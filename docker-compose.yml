@@ -127,8 +127,9 @@ services:
       - ${CONFIG_PATH:-./config/default.yaml}:/app/config.yaml:ro
       # Mount data directory for the export of a run (make export-vitro)
       - ./data:/app/data
-      # The ssh key and known_hosts that services.dc-vitro.ssh of the configuration uses
-      - ${DC_VITRO_SSH_DIR:-~/.ssh}:/ssh:ro
+      # Only the ssh key and known_hosts that services.dc-vitro.ssh of the configuration uses
+      - ${DC_VITRO_SSH_KEY:-~/.ssh/id_rsa_continuum}:/ssh/id_rsa_continuum:ro
+      - ${DC_VITRO_SSH_KNOWN_HOSTS:-~/.ssh/known_hosts}:/ssh/known_hosts:ro
     depends_on:
       kafka-init:
         condition: service_completed_successfully
