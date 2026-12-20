@@ -63,3 +63,4 @@ services:
       history_minutes: 10  # of arrivals the trend learns from
       bin_seconds: 30
       forecast_quantile: 0.8  # plan for a burst: 80% of the time no more jobs arrive than forecast
+      between_jobs_seconds: 3  # from a job's end to the next one's start on its worker

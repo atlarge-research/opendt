@@ -13,7 +13,6 @@ from odt_common.config import DecisionPolicy, SimulatorConfig
 from odt_common.models import Topology
 from odt_common.odc_runner import OpenDCRunner
 from simulator.decision import (
-    BETWEEN_JOBS,
     LEAST_REMAINING,
     DecisionMaker,
     Job,
@@ -154,7 +153,7 @@ def test_the_trend_of_the_arrivals():
 
 
 def test_the_workers_the_arriving_jobs_keep_busy():
-    # 15 jobs in the last 2 minutes, one every 8 s, each 28 s and BETWEEN_JOBS on a worker: 3.875 workers
+    # 15 jobs in the last 2 minutes, one every 8 s, each 28 s and 3 s between jobs on a worker: 3.875 workers
     assert needed({"image-batch": 15}, {"image-batch": 28}) == pytest.approx(15 / 120 * 31)
     assert needed({}, {}) == 0
     kinds = needed({"image-batch": 4, "video": 2}, {"image-batch": 27, "video": 57})
@@ -270,7 +269,7 @@ def test_the_scenarios_of_a_cluster_state(tmp_path):
 
 def test_no_down_unless_the_workers_left_keep_up_with_the_arrivals(tmp_path):
     """A worker without a job right now is not closed while the jobs arriving need it: those submitted in
-    the last 2 minutes, each holding a worker for its run time and BETWEEN_JOBS, must fit the workers left."""
+    the last 2 minutes, each holding a worker for its run time and between_jobs_seconds, must fit the workers left."""
     names = ["cloud0", "cloud1", "cloud2", "cloud3"]
     busy = [job(n, 20, 10, f"cloud{n}") for n in range(3)]  # cloud3 has no job right now
 
@@ -428,10 +427,10 @@ def test_down_when_fewer_workers_still_meet_the_goal(tmp_path):
 
 
 def test_a_worker_starts_its_next_job_a_few_seconds_after_the_last(tmp_path):
-    """BETWEEN_JOBS pass on a worker from a job's end to the next one's start, once per job: the next job
+    """between_jobs_seconds pass on a worker from a job's end to the next one's start, once per job: the next job
     starts that much later, and no job takes longer itself, running or waiting."""
     made, hosts = maker(tmp_path), topology("cloud0")
-    assert BETWEEN_JOBS == 3
+    assert DecisionPolicy().between_jobs_seconds == 3
     # one job submitted 30 s ago that runs 20 s more; two that wait: the first starts at 20 + 3 and is done
     # at 83, the second starts at 83 + 3 and is done at 146
     jobs = [
@@ -449,6 +448,47 @@ def test_a_worker_starts_its_next_job_a_few_seconds_after_the_last(tmp_path):
     running, first, second = made.turnarounds("up", ["cloud0", "cloud1"], jobs, NOW, hosts, None)
     assert (running, second) == pytest.approx((30 + 20, 5 + 20 + 3 + 60), abs=0.01)
     assert 10 + 60 <= first < 10 + 60 + 1
+
+
+def test_the_time_between_two_jobs_is_the_policys(tmp_path):
+    """between_jobs_seconds (3 by default) holds a worker longer than its job runs: in the simulated scenarios,
+    in the workers the arriving jobs need, and so in whether a down may be."""
+    hosts = topology("cloud0")
+    jobs = [
+        Job("running", "image-batch", -30, 20, 1, 512, "cloud0"),
+        Job("first", "image-batch", -10, 60, 1, 512),
+        Job("second", "image-batch", -5, 60, 1, 512),
+    ]
+    for between in (0, 3, 10):
+        policy = LEGACY.model_copy(update={"between_jobs_seconds": between})
+        made = maker(tmp_path / str(between), policy=policy)
+        times = made.turnarounds("same", ["cloud0"], jobs, NOW, hosts, None)
+        # the first waiting job starts `between` after the running one, the second `between` after the first
+        assert times == pytest.approx(
+            [30 + 20, 10 + 20 + between + 60, 5 + 20 + 2 * (between + 60)], abs=0.01
+        )
+        assert needed({"image-batch": 12}, {"image-batch": 28}, None, between) == pytest.approx(
+            12 / 120 * (28 + between)
+        )
+
+    # 12 jobs in 2 minutes, 28 s each: with 3 s between jobs they keep 3.1 workers busy, so three would not
+    # keep up and four stay; with none, 2.8, and the idle fourth can be closed
+    names = ["cloud0", "cloud1", "cloud2", "cloud3"]
+    busy = [job(n, 20, 10, f"cloud{n}") for n in range(3)]
+
+    def actions(between):
+        policy = LEGACY.model_copy(update={"between_jobs_seconds": between})
+        folder = tmp_path / f"down{between}"
+        folder.mkdir()
+        made = maker(folder, run_time=28, opendc=False, workers=4, policy=policy)
+        made.turnarounds = lambda *_: [1.0]
+        for n in range(9):
+            made.completed(f"image-batch-earlier{n}", NOW - timedelta(seconds=30 + 8 * n), 28)
+        record = made.observe(state(names, ["cloud4"], running=busy), topology("cloud0"))
+        return [s["action"] for s in record["scenarios"]], record["workers_needed"]
+
+    assert actions(3) == (["same", "up"], 3.1)
+    assert actions(0) == (["down", "same", "up"], 2.8)
 
 
 def test_a_job_on_a_cordoned_worker_takes_no_worker(tmp_path):

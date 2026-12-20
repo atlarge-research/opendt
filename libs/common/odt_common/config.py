@@ -252,6 +252,13 @@ class DecisionPolicy(Strict):
         le=1,
     )
 
+    between_jobs_seconds: float = Field(
+        default=3,
+        description="Seconds from a job's end to the start of the next one on its worker, the time "
+        "the cluster takes to free it and start the next container (3 on node9)",
+        ge=0,
+    )
+
     @model_validator(mode="after")
     def check(self) -> "DecisionPolicy":
         if self.plan_share < self.goal_share:

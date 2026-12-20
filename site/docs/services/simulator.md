@@ -148,6 +148,7 @@ the Dashboard shows them in its Decision maker row.
 | decision.forecast_minutes, history_minutes, bin_seconds | float | 4, 10, 30 | How far ahead (fixed), from how far back, in what bins |
 | decision.forecast_quantile | float | 0.8 | The quantile of the Poisson count planned for; 0.5: about the expected number |
 | decision.trend_alpha, trend_beta | float | 0.5, 0.3 | Holt's smoothing of the level and of the trend |
+| decision.between_jobs_seconds | float | 3 | From a job's end to the next one's start on its worker |
 
 ## Logs
 
