@@ -47,6 +47,9 @@ class Progress:
     # records the datacenter wrote before `since` are not sent; None sends all
     since: datetime | None = None
     topology: dict | None = None  # the topology the API has, sent last
+    # the Kubernetes uids of the jobs (and job.failed events) sent: a new observer pod writes them again
+    # shortcut: grows by one uid per job; prune by age if runs reach hundreds of thousands of jobs
+    uids: set[str] = field(default_factory=set)
 
 
 def load(path: Path, since: datetime | None) -> Progress:
@@ -58,13 +61,16 @@ def load(path: Path, since: datetime | None) -> Progress:
     saved = json.loads(path.read_text())
     since = datetime.fromisoformat(saved["since"]) if saved["since"] else None
     offsets = dict.fromkeys(FILES) | saved["offsets"]
-    return Progress(offsets, saved["pods"], saved["tasks"], saved["noted"], since)
+    progress = Progress(offsets, saved["pods"], saved["tasks"], saved["noted"], since)
+    progress.uids = set(saved.get("uids", []))
+    return progress
 
 
 def save(path: Path, progress: Progress) -> None:
     """Keep the progress in the run's folder; written aside first, so a crash leaves the last one whole."""
     kept = {"offsets": progress.offsets, "pods": progress.pods, "tasks": progress.tasks}
     kept |= {"noted": progress.noted, "since": progress.since and progress.since.isoformat()}
+    kept["uids"] = sorted(progress.uids)
     aside = path.with_suffix(".tmp")
     aside.write_text(json.dumps(kept))
     aside.replace(path)
@@ -366,6 +372,15 @@ def failed(name: str | None, submitted: str | None, ended: str | None) -> dict:
     }
 
 
+def uid(record: dict) -> str | None:
+    """The Kubernetes uid of a job's record or of a job.failed event; None for any other record."""
+    if record.get("message_type") == "task":
+        return (record.get("source") or {}).get("kubernetes_job_uid")
+    if record.get("event_type") == "job.failed":
+        return (record.get("details") or {}).get("kubernetes_job_uid")
+    return None
+
+
 def numbered(record: dict, number: int) -> dict:
     """The job as the simulator gets it, under dc-vitro's own number: the observer numbers its jobs
     from 1 again in every new pod, and the simulator takes a number it has seen for a repeat. The
@@ -418,8 +433,11 @@ def poll(
             if previous not in (None, pod) and progress.noted != pod:  # one note per new pod
                 publish("events", replaced(file, previous, pod))
                 progress.noted = pod
-            tasks, finished = progress.tasks, []
+            tasks, finished, uids = progress.tasks, [], set(progress.uids)
             for record, end in records:
+                if (known := uid(record)) in uids:  # written again by a new observer pod
+                    done = end
+                    continue
                 if record.get("message_type") == "task":
                     if meter and not meter.ready(record):
                         offset = done  # read again from this job at the next poll
@@ -437,6 +455,8 @@ def poll(
                     tasks += 1
                     finished.append(record)
                 publish(topic, record)
+                if known:
+                    uids.add(known)
                 done = end
             if beat := heartbeat(finished):
                 publish(topic, beat)
@@ -444,6 +464,7 @@ def poll(
                 follow(config, progress, records[-1][0], put)
             # after the records are on Kafka: a failure resends them under the same numbers, never skips
             progress.pods[file], progress.offsets[file], progress.tasks = pod, offset, tasks
+            progress.uids = uids
         except Exception as error:
             detail = getattr(error, "stderr", b"") or b""
             logger.warning(

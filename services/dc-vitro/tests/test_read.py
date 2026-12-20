@@ -573,3 +573,40 @@ def test_a_failed_job_is_written_as_a_job_that_missed_the_goal(tmp_path):
         "turnaround_s": 90.0,
     }
     assert (two["job"], two["status"], two["turnaround_s"]) == ("job-2", "Failed", None)
+
+
+def test_a_restarted_observer_writes_its_jobs_again_and_dc_vitro_sends_each_job_once(tmp_path):
+    """A new observer pod writes the jobs (and the job.failed events) of the Jobs still in the cluster again: a
+    job whose Kubernetes uid was sent already is passed over, also after dc-vitro itself restarts."""
+
+    def uid(number, name):
+        record = json.loads(job(number))
+        record["source"]["kubernetes_job_uid"] = name
+        return json.dumps(record).encode() + b"\n"
+
+    def failed(name):
+        details = {"kubernetes_job_uid": name, "job_name": f"job-{name}"}
+        return json.dumps({"event_type": "job.failed", "details": details}).encode() + b"\n"
+
+    progress = started()
+    first = polled(
+        {"workload.jsonl": uid(1, "u-1") + uid(2, "u-2"), "observer-events.jsonl": failed("u-9")},
+        progress,
+    )
+    main.save(tmp_path / "progress.json", progress)
+    progress = main.load(tmp_path / "progress.json", None)  # dc-vitro restarts too
+    again = {
+        "workload.jsonl": uid(1, "u-1") + uid(2, "u-2") + uid(3, "u-3"),
+        "observer-events.jsonl": failed("u-9"),
+    }
+    polled(again, progress, "adapter-2")  # the new pod is noticed
+    second = polled(again, progress, "adapter-2")
+
+    def sent(published):
+        return [
+            r.get("source", r.get("details", {})).get("kubernetes_job_uid") for _, r in published
+        ]
+
+    assert sent(first) == ["u-1", "u-2", None, "u-9"]  # None: the heartbeat
+    assert sent(second) == ["u-3", None]
+    assert [r["task"]["id"] for _, r in second if r.get("message_type") == "task"] == [3]
